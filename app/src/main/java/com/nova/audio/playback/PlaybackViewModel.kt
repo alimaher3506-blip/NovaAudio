@@ -13,11 +13,13 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.nova.audio.data.AudioFile
+import com.nova.audio.data.UserPreferencesRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -46,6 +48,8 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     private val _state = MutableStateFlow(PlaybackState())
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
 
+    private val preferences = UserPreferencesRepository(application)
+
     private var controller: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var sleepTimerJob: Job? = null
@@ -58,6 +62,11 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
 
     init {
         connect()
+        viewModelScope.launch {
+            preferences.favoriteIds.collect { ids ->
+                _state.update { it.copy(favoriteIds = ids) }
+            }
+        }
         viewModelScope.launch {
             while (isActive) {
                 controller?.let(::syncPosition)
@@ -230,11 +239,96 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleFavorite(trackId: Long) {
-        _state.update { current ->
-            val favorites = current.favoriteIds.toMutableSet()
-            if (!favorites.add(trackId)) favorites.remove(trackId)
-            current.copy(favoriteIds = favorites)
+        val updated = _state.value.favoriteIds.let { favorites ->
+            if (trackId in favorites) favorites - trackId else favorites + trackId
         }
+        _state.update { it.copy(favoriteIds = updated) }
+        viewModelScope.launch { preferences.setFavorites(updated) }
+    }
+
+    fun addFavorites(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        val updated = _state.value.favoriteIds + ids
+        _state.update { it.copy(favoriteIds = updated) }
+        viewModelScope.launch { preferences.setFavorites(updated) }
+    }
+
+    fun removeFavorites(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        val updated = _state.value.favoriteIds - ids
+        _state.update { it.copy(favoriteIds = updated) }
+        viewModelScope.launch { preferences.setFavorites(updated) }
+    }
+
+    /** Drops tracks from the active Media3 queue while keeping the current item playing. */
+    fun removeTracksFromQueue(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        val currentQueue = _state.value.queue
+        if (currentQueue.none { it.id in ids }) return
+
+        val currentId = _state.value.currentTrack?.id
+        val newQueue = currentQueue.filterNot { it.id in ids }
+        val newIndex = newQueue.indexOfFirst { it.id == currentId }.let { if (it == -1) 0 else it }
+        val mediaController = controller
+
+        if (mediaController != null) {
+            val wasPlaying = mediaController.isPlaying
+            val position = mediaController.currentPosition
+            if (newQueue.isEmpty()) {
+                mediaController.stop()
+                mediaController.clearMediaItems()
+            } else {
+                mediaController.setMediaItems(newQueue.map(::toMediaItem), newIndex, position)
+                mediaController.prepare()
+                if (wasPlaying) mediaController.play()
+            }
+        }
+
+        _state.update { current ->
+            current.copy(
+                queue = newQueue,
+                currentIndex = if (newQueue.isEmpty()) -1 else newIndex,
+                currentTrack = newQueue.getOrNull(newIndex),
+                currentPositionMs = 0L,
+                durationMs = newQueue.getOrNull(newIndex)?.durationMs ?: 0L,
+            )
+        }
+    }
+
+    /** Inserts tracks directly after the current queue item, removing any duplicates first. */
+    fun playTracksNext(tracks: List<AudioFile>) {
+        if (tracks.isEmpty()) return
+        val currentQueue = _state.value.queue
+        val currentId = _state.value.currentTrack?.id
+        val selectedIds = tracks.map { it.id }.toSet()
+        val base = currentQueue.filterNot { it.id in selectedIds }
+        val insertAt = base.indexOfFirst { it.id == currentId }.let { if (it == -1) 0 else it + 1 }
+        val newQueue = base.toMutableList().apply { addAll(insertAt, tracks) }
+        val activeIndex = newQueue.indexOfFirst { it.id == currentId }.let { if (it == -1) 0 else it }
+        val mediaController = controller
+
+        if (mediaController != null && currentQueue.isNotEmpty()) {
+            val wasPlaying = mediaController.isPlaying
+            val position = mediaController.currentPosition
+            mediaController.setMediaItems(newQueue.map(::toMediaItem), activeIndex, position)
+            mediaController.prepare()
+            if (wasPlaying) mediaController.play()
+        }
+
+        _state.update { current ->
+            current.copy(
+                queue = newQueue,
+                currentIndex = if (currentId == null) current.currentIndex else activeIndex,
+                currentTrack = if (currentId == null) current.currentTrack else newQueue.getOrNull(activeIndex),
+            )
+        }
+    }
+
+    /** Removes tracks from the queue and persistent favorites after a system delete. */
+    fun removeTracks(ids: Set<Long>) {
+        if (ids.isEmpty()) return
+        removeTracksFromQueue(ids)
+        removeFavorites(ids)
     }
 
     private fun toMediaItem(track: AudioFile): MediaItem = MediaItem.Builder()

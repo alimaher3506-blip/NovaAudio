@@ -75,6 +75,9 @@ private fun NovaAudioApp(playbackViewModel: PlaybackViewModel = viewModel()) {
             onSetSpeed = playbackViewModel::setPlaybackSpeed,
             onSetSleepTimer = playbackViewModel::setSleepTimer,
             onSelectQueueItem = playbackViewModel::selectQueueItem,
+            onTracksDeleted = playbackViewModel::removeTracks,
+            onAddFavorites = playbackViewModel::addFavorites,
+            onPlayTracksNext = playbackViewModel::playTracksNext,
         )
     }
 

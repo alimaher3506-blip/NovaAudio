@@ -17,6 +17,9 @@ data class PlaybackActions(
     val onSetSpeed: (Float) -> Unit,
     val onSetSleepTimer: (Long) -> Unit,
     val onSelectQueueItem: (Int) -> Unit,
+    val onTracksDeleted: (Set<Long>) -> Unit,
+    val onAddFavorites: (Set<Long>) -> Unit,
+    val onPlayTracksNext: (List<AudioFile>) -> Unit,
 )
 
 val PlaybackSpeedOptions = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
