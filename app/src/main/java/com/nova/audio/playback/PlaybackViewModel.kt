@@ -97,7 +97,7 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                 durationMs = duration ?: track?.durationMs ?: 0L,
                 shuffleEnabled = player.shuffleModeEnabled,
                 repeatMode = player.repeatMode,
-                playbackSpeed = player.playbackSpeed,
+                playbackSpeed = player.playbackParameters.speed,
             )
         }
     }
