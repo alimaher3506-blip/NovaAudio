@@ -1,7 +1,6 @@
 package com.nova.audio.ui.library
 
 import android.app.Application
-import android.media.MediaPlayer
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nova.audio.data.AudioFile
@@ -26,10 +25,6 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private val _uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
     val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
 
-    private val _playingTrackId = MutableStateFlow<Long?>(null)
-    val playingTrackId: StateFlow<Long?> = _playingTrackId.asStateFlow()
-
-    private var player: MediaPlayer? = null
     private var hasLoadedOnce = false
 
     fun loadLibrary(force: Boolean = false) {
@@ -45,53 +40,5 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
             )
             hasLoadedOnce = result.isSuccess
         }
-    }
-
-    fun togglePlayback(track: AudioFile) {
-        if (_playingTrackId.value == track.id) {
-            stopPlayback()
-        } else {
-            startPlayback(track)
-        }
-    }
-
-    fun stopPlayback() {
-        releasePlayer()
-        _playingTrackId.value = null
-    }
-
-    private fun startPlayback(track: AudioFile) {
-        releasePlayer()
-        val newPlayer = MediaPlayer()
-        val started = runCatching {
-            newPlayer.setDataSource(getApplication(), track.uri)
-            newPlayer.setOnCompletionListener { stopPlayback() }
-            newPlayer.setOnErrorListener { _, _, _ ->
-                stopPlayback()
-                true
-            }
-            newPlayer.prepare()
-            newPlayer.start()
-        }
-        if (started.isSuccess) {
-            player = newPlayer
-            _playingTrackId.value = track.id
-        } else {
-            newPlayer.release()
-            _playingTrackId.value = null
-        }
-    }
-
-    private fun releasePlayer() {
-        player?.let { mediaPlayer ->
-            runCatching { if (mediaPlayer.isPlaying) mediaPlayer.stop() }
-            runCatching { mediaPlayer.release() }
-        }
-        player = null
-    }
-
-    override fun onCleared() {
-        super.onCleared()
-        releasePlayer()
     }
 }

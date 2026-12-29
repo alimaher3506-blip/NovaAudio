@@ -20,11 +20,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,7 +37,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,6 +54,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -62,12 +64,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nova.audio.R
 import com.nova.audio.data.AudioFile
+import com.nova.audio.playback.PlaybackState
+import com.nova.audio.ui.player.MiniPlayer
+import com.nova.audio.ui.player.PlaybackActions
 
 @Composable
-fun LibraryScreen(viewModel: LibraryViewModel = viewModel()) {
+fun LibraryScreen(
+    playback: PlaybackState,
+    actions: PlaybackActions,
+    onOpenNowPlaying: () -> Unit,
+    libraryViewModel: LibraryViewModel = viewModel(),
+) {
     val context = LocalContext.current
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val playingTrackId by viewModel.playingTrackId.collectAsStateWithLifecycle()
+    val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
 
     var hasPermission by remember { mutableStateOf(context.hasAudioAccess()) }
     var permissionDenied by remember { mutableStateOf(false) }
@@ -85,54 +94,84 @@ fun LibraryScreen(viewModel: LibraryViewModel = viewModel()) {
     }
 
     LaunchedEffect(hasPermission) {
-        if (hasPermission) viewModel.loadLibrary()
+        if (hasPermission) libraryViewModel.loadLibrary()
     }
 
-    Scaffold(containerColor = MaterialTheme.colorScheme.background) { innerPadding ->
+    val miniPlayerVisible = playback.currentTrack != null
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .statusBarsPadding()
+                .navigationBarsPadding(),
         ) {
             LibraryHeader(
                 trackCount = (uiState as? LibraryUiState.Ready)?.tracks?.size,
                 refreshEnabled = hasPermission,
-                onRefresh = { viewModel.loadLibrary(force = true) },
+                onRefresh = { libraryViewModel.loadLibrary(force = true) },
             )
 
-            if (!hasPermission) {
-                PermissionGate(
-                    denied = permissionDenied,
-                    onRequest = { permissionLauncher.launch(audioPermissions()) },
-                    onOpenSettings = { context.openAppSettings() },
-                )
-            } else {
-                when (val state = uiState) {
-                    LibraryUiState.Loading -> LoadingState()
-
-                    is LibraryUiState.Failed -> MessageState(
-                        title = stringResource(R.string.error_title),
-                        body = state.message,
-                        actionLabel = stringResource(R.string.retry),
-                        onAction = { viewModel.loadLibrary(force = true) },
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                if (!hasPermission) {
+                    PermissionGate(
+                        denied = permissionDenied,
+                        onRequest = { permissionLauncher.launch(audioPermissions()) },
+                        onOpenSettings = { context.openAppSettings() },
                     )
+                } else {
+                    when (val state = uiState) {
+                        LibraryUiState.Loading -> LoadingState()
 
-                    is LibraryUiState.Ready -> if (state.tracks.isEmpty()) {
-                        MessageState(
-                            title = stringResource(R.string.empty_state_title),
-                            body = stringResource(R.string.empty_state_body),
-                            actionLabel = stringResource(R.string.refresh),
-                            onAction = { viewModel.loadLibrary(force = true) },
+                        is LibraryUiState.Failed -> MessageState(
+                            title = stringResource(R.string.error_title),
+                            body = state.message,
+                            actionLabel = stringResource(R.string.retry),
+                            onAction = { libraryViewModel.loadLibrary(force = true) },
                         )
-                    } else {
-                        TrackList(
-                            tracks = state.tracks,
-                            playingTrackId = playingTrackId,
-                            onTrackClick = viewModel::togglePlayback,
-                        )
+
+                        is LibraryUiState.Ready -> if (state.tracks.isEmpty()) {
+                            MessageState(
+                                title = stringResource(R.string.empty_state_title),
+                                body = stringResource(R.string.empty_state_body),
+                                actionLabel = stringResource(R.string.refresh),
+                                onAction = { libraryViewModel.loadLibrary(force = true) },
+                            )
+                        } else {
+                            TrackList(
+                                tracks = state.tracks,
+                                currentTrackId = playback.currentTrack?.id,
+                                isPlaying = playback.isPlaying,
+                                bottomPadding = if (miniPlayerVisible) 104.dp else 24.dp,
+                                onTrackClick = { index ->
+                                    actions.onTrackSelected(state.tracks, index)
+                                },
+                            )
+                        }
                     }
                 }
             }
+        }
+
+        if (miniPlayerVisible) {
+            MiniPlayer(
+                state = playback,
+                onTogglePlayPause = actions.onTogglePlayPause,
+                onNext = actions.onNext,
+                onOpen = onOpenNowPlaying,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
         }
     }
 }
@@ -184,19 +223,27 @@ private fun LibraryHeader(
 @Composable
 private fun TrackList(
     tracks: List<AudioFile>,
-    playingTrackId: Long?,
-    onTrackClick: (AudioFile) -> Unit,
+    currentTrackId: Long?,
+    isPlaying: Boolean,
+    bottomPadding: Dp,
+    onTrackClick: (Int) -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 4.dp,
+            bottom = bottomPadding,
+        ),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(items = tracks, key = { track -> track.id }) { track ->
+        itemsIndexed(items = tracks, key = { _, track -> track.id }) { index, track ->
             TrackRow(
                 track = track,
-                isPlaying = track.id == playingTrackId,
-                onClick = { onTrackClick(track) },
+                isPlaying = track.id == currentTrackId && isPlaying,
+                isCurrent = track.id == currentTrackId,
+                onClick = { onTrackClick(index) },
             )
         }
     }
@@ -206,6 +253,7 @@ private fun TrackList(
 private fun TrackRow(
     track: AudioFile,
     isPlaying: Boolean,
+    isCurrent: Boolean,
     onClick: () -> Unit,
 ) {
     Row(
@@ -213,7 +261,7 @@ private fun TrackRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(
-                if (isPlaying) {
+                if (isCurrent) {
                     MaterialTheme.colorScheme.surfaceContainerHigh
                 } else {
                     MaterialTheme.colorScheme.surface
@@ -230,7 +278,7 @@ private fun TrackRow(
                 text = track.title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = if (isPlaying) {
+                color = if (isCurrent) {
                     MaterialTheme.colorScheme.primary
                 } else {
                     MaterialTheme.colorScheme.onSurface
