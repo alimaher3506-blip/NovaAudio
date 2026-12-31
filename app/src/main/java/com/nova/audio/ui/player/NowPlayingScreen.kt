@@ -1,14 +1,17 @@
 package com.nova.audio.ui.player
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +36,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
@@ -49,11 +54,9 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,16 +64,18 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -84,6 +89,7 @@ import androidx.media3.common.Player
 import com.nova.audio.R
 import com.nova.audio.data.AudioFile
 import com.nova.audio.playback.PlaybackState
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -95,13 +101,27 @@ fun NowPlayingScreen(
     onCollapse: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var showSpeedDialog by remember { mutableStateOf(false) }
-    var showSleepDialog by remember { mutableStateOf(false) }
-    var showInfoDialog by remember { mutableStateOf(false) }
+    var actionSheetVisible by rememberSaveable { mutableStateOf(false) }
+    var activeSection by rememberSaveable { mutableStateOf(PlayerActionSection.None) }
     var showQueueSheet by remember { mutableStateOf(false) }
 
     val track = state.currentTrack
-    val sheetState = rememberModalBottomSheetState()
+    val actionSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val queueSheetState = rememberModalBottomSheetState()
+    val scope = rememberCoroutineScope()
+
+    val dismissActionSheet: () -> Unit = {
+        scope.launch { actionSheetState.hide() }.invokeOnCompletion {
+            if (!actionSheetState.isVisible) {
+                actionSheetVisible = false
+                activeSection = PlayerActionSection.None
+            }
+        }
+    }
+
+    val toggleSection: (PlayerActionSection) -> Unit = { section ->
+        activeSection = if (activeSection == section) PlayerActionSection.None else section
+    }
 
     Column(
         modifier = modifier
@@ -116,13 +136,8 @@ fun NowPlayingScreen(
             title = track?.title ?: stringResource(R.string.nothing_playing),
             subtitle = track?.album?.takeIf { it.isNotBlank() }
                 ?: stringResource(R.string.now_playing_source),
-            speedLabel = formatPlaybackSpeed(state.playbackSpeed),
-            sleepLabel = state.sleepTimerRemainingMs.takeIf { it > 0L }
-                ?.let(::formatPlaybackTime),
             onCollapse = onCollapse,
-            onPlaybackSpeedClick = { showSpeedDialog = true },
-            onSleepTimerClick = { showSleepDialog = true },
-            onTrackInfoClick = { showInfoDialog = true },
+            onOpenActions = { actionSheetVisible = true },
         )
 
         Spacer(Modifier.height(18.dp))
@@ -164,43 +179,42 @@ fun NowPlayingScreen(
         Spacer(Modifier.height(20.dp))
     }
 
-    if (showSpeedDialog) {
-        PlaybackSpeedDialog(
-            currentSpeed = state.playbackSpeed,
-            onSpeedSelected = {
-                actions.onSetSpeed(it)
-                showSpeedDialog = false
+    if (actionSheetVisible) {
+        ModalBottomSheet(
+            onDismissRequest = {
+                actionSheetVisible = false
+                activeSection = PlayerActionSection.None
             },
-            onDismiss = { showSpeedDialog = false },
-        )
-    }
-
-    if (showSleepDialog) {
-        SleepTimerDialog(
-            remainingMs = state.sleepTimerRemainingMs,
-            onDurationSelected = {
-                actions.onSetSleepTimer(it)
-                showSleepDialog = false
-            },
-            onDismiss = { showSleepDialog = false },
-        )
-    }
-
-    if (showInfoDialog) {
-        TrackInfoDialog(
-            track = track,
-            position = state.currentIndex,
-            queueSize = state.queue.size,
-            durationMs = state.durationMs,
-            onDismiss = { showInfoDialog = false },
-        )
+            sheetState = actionSheetState,
+            shape = RoundedCornerShape(topStart = SheetCornerRadius, topEnd = SheetCornerRadius),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ) {
+            PlayerActionSheet(
+                trackTitle = track?.title ?: stringResource(R.string.nothing_playing),
+                trackArtist = track?.artist.orEmpty(),
+                album = track?.album.orEmpty(),
+                currentSpeed = state.playbackSpeed,
+                sleepTimerRemainingMs = state.sleepTimerRemainingMs,
+                durationMs = if (state.durationMs > 0L) state.durationMs else track?.durationMs ?: 0L,
+                queuePosition = if (state.currentIndex >= 0) state.currentIndex + 1 else 0,
+                queueSize = state.queue.size,
+                activeSection = activeSection,
+                onSectionSelected = toggleSection,
+                onSpeedSelected = actions.onSetSpeed,
+                onSleepTimerSelected = actions.onSetSleepTimer,
+                onClose = dismissActionSheet,
+            )
+        }
     }
 
     if (showQueueSheet) {
         ModalBottomSheet(
             onDismissRequest = { showQueueSheet = false },
-            sheetState = sheetState,
+            sheetState = queueSheetState,
+            shape = RoundedCornerShape(topStart = SheetCornerRadius, topEnd = SheetCornerRadius),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
             QueueContent(
                 queue = state.queue,
@@ -218,15 +232,9 @@ fun NowPlayingScreen(
 private fun NowPlayingTopBar(
     title: String,
     subtitle: String,
-    speedLabel: String,
-    sleepLabel: String?,
     onCollapse: () -> Unit,
-    onPlaybackSpeedClick: () -> Unit,
-    onSleepTimerClick: () -> Unit,
-    onTrackInfoClick: () -> Unit,
+    onOpenActions: () -> Unit,
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -262,67 +270,12 @@ private fun NowPlayingTopBar(
                 textAlign = TextAlign.Center,
             )
         }
-        Box {
-            IconButton(onClick = { menuExpanded = true }) {
-                Icon(
-                    imageVector = Icons.Default.MoreVert,
-                    contentDescription = stringResource(R.string.more_options),
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ) {
-                DropdownMenuItem(
-                    text = {
-                        Text("${stringResource(R.string.playback_speed)} · $speedLabel")
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Speed,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    onClick = {
-                        menuExpanded = false
-                        onPlaybackSpeedClick()
-                    },
-                )
-                DropdownMenuItem(
-                    text = {
-                        val label = stringResource(R.string.sleep_timer)
-                        Text(if (sleepLabel == null) label else "$label · $sleepLabel")
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Timer,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    onClick = {
-                        menuExpanded = false
-                        onSleepTimerClick()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.track_info)) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                    },
-                    onClick = {
-                        menuExpanded = false
-                        onTrackInfoClick()
-                    },
-                )
-            }
+        IconButton(onClick = onOpenActions) {
+            Icon(
+                imageVector = Icons.Default.MoreVert,
+                contentDescription = stringResource(R.string.more_options),
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
         }
     }
 }
@@ -759,146 +712,284 @@ private fun QueueRow(
 }
 
 @Composable
-private fun PlaybackSpeedDialog(
+private fun PlayerActionSheet(
+    trackTitle: String,
+    trackArtist: String,
+    album: String,
     currentSpeed: Float,
+    sleepTimerRemainingMs: Long,
+    durationMs: Long,
+    queuePosition: Int,
+    queueSize: Int,
+    activeSection: PlayerActionSection,
+    onSectionSelected: (PlayerActionSection) -> Unit,
     onSpeedSelected: (Float) -> Unit,
-    onDismiss: () -> Unit,
+    onSleepTimerSelected: (Long) -> Unit,
+    onClose: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        title = { Text(stringResource(R.string.playback_speed)) },
-        text = {
-            Column {
-                PlaybackSpeedOptions.forEach { speed ->
-                    OptionRow(
-                        label = formatPlaybackSpeed(speed),
-                        selected = kotlin.math.abs(speed - currentSpeed) < 0.01f,
-                        onClick = { onSpeedSelected(speed) },
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.close))
-            }
-        },
-    )
-}
-
-@Composable
-private fun SleepTimerDialog(
-    remainingMs: Long,
-    onDurationSelected: (Long) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        title = { Text(stringResource(R.string.sleep_timer)) },
-        text = {
-            Column {
-                if (remainingMs > 0L) {
-                    Text(
-                        text = stringResource(
-                            R.string.sleep_timer_remaining,
-                            formatPlaybackTime(remainingMs),
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(bottom = 8.dp),
-                    )
-                }
-                SleepTimerOptions.forEach { duration ->
-                    OptionRow(
-                        label = if (duration == 0L) {
-                            stringResource(R.string.sleep_timer_off)
-                        } else {
-                            stringResource(R.string.minutes_format, (duration / 60_000L).toInt())
-                        },
-                        selected = duration == 0L && remainingMs == 0L,
-                        onClick = { onDurationSelected(duration) },
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.close))
-            }
-        },
-    )
-}
-
-@Composable
-private fun OptionRow(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .navigationBarsPadding()
+            .padding(bottom = 12.dp),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = if (selected) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
-            modifier = Modifier.weight(1f),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = SheetHorizontalPadding, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.player_options),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = if (trackArtist.isBlank()) trackTitle else "$trackTitle · $trackArtist",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onClick = onClose) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.close),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
+
+        PlayerActionRow(
+            icon = Icons.Default.Speed,
+            label = stringResource(R.string.playback_speed),
+            value = formatPlaybackSpeed(currentSpeed),
+            expanded = activeSection == PlayerActionSection.Speed,
+            onClick = { onSectionSelected(PlayerActionSection.Speed) },
         )
-        if (selected) {
-            Icon(
-                imageVector = Icons.Default.Check,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(18.dp),
+        AnimatedVisibility(visible = activeSection == PlayerActionSection.Speed) {
+            SpeedSelector(
+                currentSpeed = currentSpeed,
+                onSpeedSelected = onSpeedSelected,
+            )
+        }
+
+        PlayerActionRow(
+            icon = Icons.Default.Timer,
+            label = stringResource(R.string.sleep_timer),
+            value = if (sleepTimerRemainingMs > 0L) {
+                formatPlaybackTime(sleepTimerRemainingMs)
+            } else {
+                stringResource(R.string.sleep_timer_off)
+            },
+            expanded = activeSection == PlayerActionSection.SleepTimer,
+            onClick = { onSectionSelected(PlayerActionSection.SleepTimer) },
+        )
+        AnimatedVisibility(visible = activeSection == PlayerActionSection.SleepTimer) {
+            SleepTimerSelector(
+                remainingMs = sleepTimerRemainingMs,
+                onDurationSelected = onSleepTimerSelected,
+            )
+        }
+
+        PlayerActionRow(
+            icon = Icons.Default.Info,
+            label = stringResource(R.string.track_info),
+            value = null,
+            expanded = activeSection == PlayerActionSection.TrackInfo,
+            onClick = { onSectionSelected(PlayerActionSection.TrackInfo) },
+        )
+        AnimatedVisibility(visible = activeSection == PlayerActionSection.TrackInfo) {
+            TrackInfoSection(
+                title = trackTitle,
+                artist = trackArtist,
+                album = album,
+                durationMs = durationMs,
+                queuePosition = queuePosition,
+                queueSize = queueSize,
             )
         }
     }
 }
 
 @Composable
-private fun TrackInfoDialog(
-    track: AudioFile?,
-    position: Int,
-    queueSize: Int,
-    durationMs: Long,
-    onDismiss: () -> Unit,
+private fun PlayerActionRow(
+    icon: ImageVector,
+    label: String,
+    value: String?,
+    expanded: Boolean,
+    onClick: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        title = { Text(stringResource(R.string.track_info)) },
-        text = {
-            Column {
-                InfoRow(stringResource(R.string.track_info_title), track?.title ?: "—")
-                InfoRow(stringResource(R.string.track_info_artist), track?.artist ?: "—")
-                InfoRow(stringResource(R.string.track_info_album), track?.album.orEmpty().ifBlank { "—" })
-                InfoRow(
-                    stringResource(R.string.track_info_duration),
-                    formatPlaybackTime(if (durationMs > 0L) durationMs else track?.durationMs ?: 0L),
-                )
-                InfoRow(
-                    stringResource(R.string.track_info_position),
-                    if (position >= 0 && queueSize > 0) "${position + 1} / $queueSize" else "—",
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.close))
-            }
-        },
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        label = "actionChevron",
     )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .heightIn(min = MinTouchTarget)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(22.dp),
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        if (value != null) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+            )
+        }
+        Icon(
+            imageVector = Icons.Default.ExpandMore,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .size(20.dp)
+                .rotate(chevronRotation),
+        )
+    }
+}
+
+@Composable
+private fun SpeedSelector(
+    currentSpeed: Float,
+    onSpeedSelected: (Float) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = SheetHorizontalPadding, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        PlaybackSpeedOptions.forEach { speed ->
+            val selected = kotlin.math.abs(speed - currentSpeed) < 0.01f
+            FilterChip(
+                selected = selected,
+                onClick = { onSpeedSelected(speed) },
+                label = { Text(formatPlaybackSpeed(speed)) },
+                leadingIcon = if (selected) {
+                    {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                } else {
+                    null
+                },
+                modifier = Modifier.heightIn(min = MinTouchTarget),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SleepTimerSelector(
+    remainingMs: Long,
+    onDurationSelected: (Long) -> Unit,
+) {
+    val timerActive = remainingMs > 0L
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = SheetHorizontalPadding, vertical = 4.dp),
+    ) {
+        if (timerActive) {
+            Text(
+                text = stringResource(
+                    R.string.sleep_timer_remaining,
+                    formatPlaybackTime(remainingMs),
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SleepTimerOptions.forEach { duration ->
+                FilterChip(
+                    selected = !timerActive && duration == 0L,
+                    onClick = { onDurationSelected(duration) },
+                    label = {
+                        Text(
+                            when (duration) {
+                                0L -> stringResource(
+                                    if (timerActive) R.string.sleep_timer_cancel else R.string.sleep_timer_off,
+                                )
+
+                                else -> stringResource(
+                                    R.string.minutes_format,
+                                    (duration / 60_000L).toInt(),
+                                )
+                            },
+                        )
+                    },
+                    modifier = Modifier.heightIn(min = MinTouchTarget),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackInfoSection(
+    title: String,
+    artist: String,
+    album: String,
+    durationMs: Long,
+    queuePosition: Int,
+    queueSize: Int,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = SheetHorizontalPadding, vertical = 4.dp),
+    ) {
+        InfoRow(stringResource(R.string.track_info_title), title.ifBlank { UnavailableValue })
+        InfoRow(stringResource(R.string.track_info_artist), artist.ifBlank { UnavailableValue })
+        if (album.isNotBlank()) {
+            InfoRow(stringResource(R.string.track_info_album), album)
+        }
+        if (durationMs > 0L) {
+            InfoRow(stringResource(R.string.track_info_duration), formatPlaybackTime(durationMs))
+        }
+        if (queuePosition in 1..queueSize) {
+            InfoRow(
+                stringResource(R.string.track_info_position),
+                "$queuePosition / $queueSize",
+            )
+        }
+    }
 }
 
 @Composable
@@ -920,8 +1011,16 @@ private fun InfoRow(label: String, value: String) {
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
         )
     }
 }
+
+private enum class PlayerActionSection { None, Speed, SleepTimer, TrackInfo }
+
+private val SheetCornerRadius = 28.dp
+private val SheetHorizontalPadding = 16.dp
+private val MinTouchTarget = 48.dp
+private const val UnavailableValue = "—"
 
 private const val WAVE_BAR_COUNT = 26

@@ -21,8 +21,10 @@
     <string name="playback_speed">Playback speed</string>
     <string name="sleep_timer">Sleep timer</string>
     <string name="sleep_timer_off">Off</string>
+    <string name="sleep_timer_cancel">Cancel</string>
     <string name="sleep_timer_remaining">Sleep timer ends in %1$s</string>
     <string name="minutes_format">%1$d min</string>
+    <string name="player_options">Player options</string>
     <string name="track_info">Track info</string>
     <string name="track_info_title">Title</string>
     <string name="track_info_artist">Artist</string>
