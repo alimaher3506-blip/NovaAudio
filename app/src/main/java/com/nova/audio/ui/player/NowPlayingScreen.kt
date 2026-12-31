@@ -855,7 +855,7 @@ private fun TrackHeader(
             Icon(
                 imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                 contentDescription = if (isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
-                tint = Color.White,
+                tint = if (isFavorite) NovaFavoriteRed else Color.White,
                 modifier = Modifier.size(22.dp),
             )
         }

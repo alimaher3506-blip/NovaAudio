@@ -44,7 +44,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -134,6 +133,7 @@ import com.nova.audio.R
 import com.nova.audio.data.AudioFile
 import com.nova.audio.playback.PlaybackState
 import com.nova.audio.ui.player.MiniPlayer
+import com.nova.audio.ui.player.NovaFavoriteRed
 import com.nova.audio.ui.player.PlaybackActions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -560,15 +560,9 @@ fun LibraryScreen(
                 onOpen = onOpenNowPlaying,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .offset(y = (-preferences.miniPlayerOffsetDp).dp)
                     .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalOffsetDp = preferences.miniPlayerOffsetDp,
-                onVerticalOffsetChange = libraryViewModel::updateMiniPlayerOffset,
-                isCollapsed = preferences.miniPlayerCollapsed,
-                onToggleCollapsed = {
-                    libraryViewModel.setMiniPlayerCollapsed(!preferences.miniPlayerCollapsed)
-                },
+                onSeek = actions.onSeek,
             )
         }
 
@@ -843,6 +837,7 @@ private fun MultiSelectActionBar(
                 icon = Icons.Default.Favorite,
                 contentDescription = "إضافة إلى المفضلة",
                 enabled = true,
+                tint = NovaFavoriteRed,
                 onClick = onAddFavorite,
             )
             Box {
@@ -903,6 +898,7 @@ private fun MultiSelectIcon(
     icon: ImageVector,
     contentDescription: String,
     enabled: Boolean,
+    tint: Color = Color.White,
     onClick: () -> Unit,
 ) {
     Box(
@@ -915,7 +911,7 @@ private fun MultiSelectIcon(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = if (enabled) Color.White else Color.White.copy(alpha = 0.35f),
+            tint = if (enabled) tint else tint.copy(alpha = 0.35f),
             modifier = Modifier.size(22.dp),
         )
     }
@@ -927,6 +923,7 @@ private fun NovaMenuItem(
     icon: ImageVector,
     label: String,
     enabled: Boolean = true,
+    tint: Color = Color.White,
     onClick: () -> Unit,
 ) {
     DropdownMenuItem(
@@ -941,7 +938,7 @@ private fun NovaMenuItem(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (enabled) Color.White else Color.White.copy(alpha = 0.4f),
+                tint = if (enabled) tint else tint.copy(alpha = 0.4f),
                 modifier = Modifier.size(20.dp),
             )
         },
@@ -1878,6 +1875,16 @@ private fun TrackRow(
             )
         }
 
+        if (isFavorite) {
+            Icon(
+                imageVector = Icons.Default.Favorite,
+                contentDescription = "في المفضلة",
+                tint = NovaFavoriteRed,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+        }
+
         Spacer(Modifier.width(8.dp))
 
         Text(
@@ -1928,6 +1935,7 @@ private fun TrackRow(
                 NovaMenuItem(
                     icon = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                     label = if (isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
+                    tint = if (isFavorite) NovaFavoriteRed else Color.White,
                     onClick = {
                         menuExpanded = false
                         onToggleFavorite()
