@@ -13,12 +13,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nova.audio.data.AudioFile
 import com.nova.audio.data.AudioRepository
+import com.nova.audio.data.NovaUiPreferences
 import com.nova.audio.data.UserPreferencesRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -72,7 +74,7 @@ data class TrackProperties(
 class LibraryViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = AudioRepository(application)
-    private val preferences = UserPreferencesRepository(application)
+    private val userPreferences = UserPreferencesRepository(application)
 
     private val app: Application get() = getApplication()
 
@@ -82,19 +84,35 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     private val _selectedTrackIds = MutableStateFlow<Set<Long>>(emptySet())
     val selectedTrackIds: StateFlow<Set<Long>> = _selectedTrackIds.asStateFlow()
 
-    val playlists: StateFlow<List<String>> = preferences.playlists.stateIn(
+    val playlists: StateFlow<List<String>> = userPreferences.playlists.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList(),
     )
 
+    val playlistTracks: StateFlow<Map<String, Set<Long>>> = userPreferences.playlistTracks.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyMap(),
+    )
+
+    val preferences: StateFlow<NovaUiPreferences> = userPreferences.uiPreferences.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = NovaUiPreferences(),
+    )
+
     private var hasLoadedOnce = false
 
-    fun loadLibrary(force: Boolean = false) {
+    fun loadLibrary(force: Boolean = false, shortAudioOverride: Boolean? = null) {
         if (hasLoadedOnce && !force) return
         viewModelScope.launch {
             _uiState.value = LibraryUiState.Loading
-            val result = runCatching { repository.loadAudioFiles() }
+            val ignoreShortAudio = shortAudioOverride
+                ?: userPreferences.uiPreferences.first().ignoreShortAudio
+            val result = runCatching {
+                repository.loadAudioFiles(ignoreShortAudio = ignoreShortAudio)
+            }
             _uiState.value = result.fold(
                 onSuccess = { LibraryUiState.Ready(it) },
                 onFailure = {
@@ -108,11 +126,54 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     /** Re-queries the library without flashing the loading state (used after delete/rename). */
     fun refreshLibrary() {
         viewModelScope.launch {
-            runCatching { repository.loadAudioFiles() }.onSuccess { tracks ->
-                _uiState.value = LibraryUiState.Ready(tracks)
-                hasLoadedOnce = true
-            }
+            val ignoreShortAudio = userPreferences.uiPreferences.first().ignoreShortAudio
+            runCatching { repository.loadAudioFiles(ignoreShortAudio = ignoreShortAudio) }
+                .onSuccess { tracks ->
+                    _uiState.value = LibraryUiState.Ready(tracks)
+                    hasLoadedOnce = true
+                }
         }
+    }
+
+    fun setThemeId(id: Int) {
+        viewModelScope.launch { userPreferences.setThemeId(id) }
+    }
+
+    fun toggleTabVisibility(key: String) {
+        viewModelScope.launch {
+            val current = userPreferences.uiPreferences.first()
+            val willHide = key !in current.hiddenTabs
+            if (willHide && current.tabOrder.count { it !in current.hiddenTabs } <= 1) return@launch
+            userPreferences.setTabHidden(key, willHide)
+        }
+    }
+
+    /** [direction] is -1 to move a tab up (earlier) and +1 to move it down (later). */
+    fun moveTab(key: String, direction: Int) {
+        viewModelScope.launch {
+            val order = userPreferences.uiPreferences.first().tabOrder.toMutableList()
+            val from = order.indexOf(key)
+            if (from < 0) return@launch
+            val to = (from + direction).coerceIn(0, order.lastIndex)
+            if (to == from) return@launch
+            order.add(to, order.removeAt(from))
+            userPreferences.setTabOrder(order)
+        }
+    }
+
+    fun setAutoPlayNext(enabled: Boolean) {
+        viewModelScope.launch { userPreferences.setAutoPlayNext(enabled) }
+    }
+
+    fun setIgnoreShortAudio(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferences.setIgnoreShortAudio(enabled)
+            loadLibrary(force = true, shortAudioOverride = enabled)
+        }
+    }
+
+    fun setDefaultSleepTimer(durationMs: Long) {
+        viewModelScope.launch { userPreferences.setDefaultSleepTimer(durationMs) }
     }
 
     fun removeTracksFromLibrary(ids: Set<Long>) {
@@ -145,7 +206,7 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun addTracksToPlaylist(name: String, trackIds: Set<Long>) {
-        viewModelScope.launch { preferences.addTracksToPlaylist(name, trackIds) }
+        viewModelScope.launch { userPreferences.addTracksToPlaylist(name, trackIds) }
     }
 
     suspend fun deleteTracks(ids: Set<Long>, approved: Boolean = false): DeleteResult =

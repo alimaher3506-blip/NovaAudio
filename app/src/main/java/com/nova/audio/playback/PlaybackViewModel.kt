@@ -53,10 +53,17 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     private var controller: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var sleepTimerJob: Job? = null
+    private var autoPlayNext = true
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             syncFromPlayer(player)
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (!autoPlayNext && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                controller?.pause()
+            }
         }
     }
 
@@ -65,6 +72,11 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             preferences.favoriteIds.collect { ids ->
                 _state.update { it.copy(favoriteIds = ids) }
+            }
+        }
+        viewModelScope.launch {
+            preferences.uiPreferences.collect { prefs ->
+                autoPlayNext = prefs.autoPlayNext
             }
         }
         viewModelScope.launch {

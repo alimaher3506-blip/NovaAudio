@@ -22,9 +22,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nova.audio.playback.PlaybackViewModel
+import com.nova.audio.data.NovaUiPreferences
 import com.nova.audio.ui.library.LibraryScreen
+import com.nova.audio.ui.library.LibraryViewModel
 import com.nova.audio.ui.player.NowPlayingScreen
 import com.nova.audio.ui.player.PlaybackActions
+import com.nova.audio.ui.settings.SettingsScreen
 import com.nova.audio.ui.theme.NovaAudioTheme
 
 class MainActivity : ComponentActivity() {
@@ -33,18 +36,28 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            NovaAudioTheme {
-                NovaAudioApp()
+            val libraryViewModel: LibraryViewModel = viewModel()
+            val preferences by libraryViewModel.preferences.collectAsStateWithLifecycle()
+            NovaAudioTheme(themeId = preferences.themeId) {
+                NovaAudioApp(
+                    libraryViewModel = libraryViewModel,
+                    preferences = preferences,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun NovaAudioApp(playbackViewModel: PlaybackViewModel = viewModel()) {
+private fun NovaAudioApp(
+    libraryViewModel: LibraryViewModel,
+    preferences: NovaUiPreferences,
+    playbackViewModel: PlaybackViewModel = viewModel(),
+) {
     val context = LocalContext.current
     val playback by playbackViewModel.state.collectAsStateWithLifecycle()
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -59,6 +72,15 @@ private fun NovaAudioApp(playbackViewModel: PlaybackViewModel = viewModel()) {
             ) != PackageManager.PERMISSION_GRANTED
         ) {
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    LaunchedEffect(playback.currentTrack?.id, preferences.defaultSleepTimerMs) {
+        if (playback.currentTrack != null &&
+            preferences.defaultSleepTimerMs > 0L &&
+            playback.sleepTimerRemainingMs == 0L
+        ) {
+            playbackViewModel.setSleepTimer(preferences.defaultSleepTimerMs)
         }
     }
 
@@ -86,18 +108,36 @@ private fun NovaAudioApp(playbackViewModel: PlaybackViewModel = viewModel()) {
     BackHandler(enabled = nowPlayingVisible) {
         showNowPlaying = false
     }
+    BackHandler(enabled = showSettings && !nowPlayingVisible) {
+        showSettings = false
+    }
 
-    if (nowPlayingVisible) {
-        NowPlayingScreen(
+    when {
+        nowPlayingVisible -> NowPlayingScreen(
             state = playback,
             actions = actions,
             onCollapse = { showNowPlaying = false },
+            libraryViewModel = libraryViewModel,
         )
-    } else {
-        LibraryScreen(
+
+        showSettings -> SettingsScreen(
+            preferences = preferences,
+            onBack = { showSettings = false },
+            onSelectTheme = libraryViewModel::setThemeId,
+            onToggleTab = libraryViewModel::toggleTabVisibility,
+            onMoveTab = libraryViewModel::moveTab,
+            onAutoPlayNextChange = libraryViewModel::setAutoPlayNext,
+            onIgnoreShortAudioChange = libraryViewModel::setIgnoreShortAudio,
+            onDefaultSleepTimerChange = libraryViewModel::setDefaultSleepTimer,
+            onRescan = { libraryViewModel.loadLibrary(force = true) },
+        )
+
+        else -> LibraryScreen(
             playback = playback,
             actions = actions,
             onOpenNowPlaying = { showNowPlaying = true },
+            onOpenSettings = { showSettings = true },
+            libraryViewModel = libraryViewModel,
         )
     }
 }
