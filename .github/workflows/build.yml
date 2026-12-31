@@ -46,14 +46,14 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      - name: Upload release APK
+      - name: Upload signed release APK
         uses: actions/upload-artifact@v7
         with:
           name: nova-audio-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
-      - name: Publish release APK to GitHub Releases
+      - name: Publish signed release APK to GitHub Releases
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
@@ -62,7 +62,7 @@ jobs:
           body: |
             Automatic build from main.
             Commit: ${{ github.sha }}
-          files: app/build/outputs/apk/release/*.apk
+          files: app/build/outputs/apk/release/app-release.apk
           make_latest: true
           overwrite_files: true
           fail_on_unmatched_files: true
