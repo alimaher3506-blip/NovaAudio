@@ -22,8 +22,12 @@ android {
             versionNameSuffix = "-debug"
         }
         release {
+            // Debuggable builds run Compose with JIT/interpreted frames, which drops the UI
+            // below 90Hz. The shipping APK must be a real release build.
+            isDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

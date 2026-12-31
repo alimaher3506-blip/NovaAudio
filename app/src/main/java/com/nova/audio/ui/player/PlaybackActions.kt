@@ -20,18 +20,7 @@ data class PlaybackActions(
     val onTracksDeleted: (Set<Long>) -> Unit,
     val onAddFavorites: (Set<Long>) -> Unit,
     val onPlayTracksNext: (List<AudioFile>) -> Unit,
-)
-
-val PlaybackSpeedOptions = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
-
-val SleepTimerOptions = listOf(
-    0L,
-    5 * 60_000L,
-    10 * 60_000L,
-    15 * 60_000L,
-    30 * 60_000L,
-    45 * 60_000L,
-    60 * 60_000L,
+    val onAddToPlaylist: (String, Set<Long>) -> Unit,
 )
 
 /** Formats milliseconds as `MM:SS`, clamping negative values to zero. */

@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    name: Assemble debug and release APKs
+    name: Assemble release APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -36,15 +36,10 @@ jobs:
       - name: Ensure Gradle wrapper is executable
         run: chmod +x ./gradlew
 
-      - name: Build debug and release APKs
-        run: ./gradlew --no-daemon --stacktrace assembleDebug assembleRelease
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v7
-        with:
-          name: nova-audio-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+      # The shipped artifact is a non-debuggable release build so Compose renders at the
+      # display refresh rate (90Hz/120Hz) on every screen instead of debug-speed frames.
+      - name: Build release APK
+        run: ./gradlew --no-daemon --stacktrace assembleRelease
 
       - name: Upload release APK
         uses: actions/upload-artifact@v7

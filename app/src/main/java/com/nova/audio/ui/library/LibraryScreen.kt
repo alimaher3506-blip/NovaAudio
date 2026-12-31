@@ -25,11 +25,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -65,20 +63,24 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -87,7 +89,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -104,8 +105,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -130,6 +133,10 @@ import com.nova.audio.data.AudioFile
 import com.nova.audio.playback.PlaybackState
 import com.nova.audio.ui.player.MiniPlayer
 import com.nova.audio.ui.player.PlaybackActions
+import com.nova.audio.ui.theme.LocalNovaGradientTheme
+import com.nova.audio.ui.theme.NovaOnWhiteControl
+import com.nova.audio.ui.theme.NovaOpaqueSurface
+import com.nova.audio.ui.theme.verticalBrush
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -144,6 +151,7 @@ fun LibraryScreen(
     playback: PlaybackState,
     actions: PlaybackActions,
     onOpenNowPlaying: () -> Unit,
+    onOpenSettings: () -> Unit,
     libraryViewModel: LibraryViewModel = viewModel(),
 ) {
     val context = LocalContext.current
@@ -313,7 +321,7 @@ fun LibraryScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(LocalNovaGradientTheme.current.verticalBrush()),
     ) {
         Column(
             modifier = Modifier
@@ -339,12 +347,19 @@ fun LibraryScreen(
                     trackCount = (uiState as? LibraryUiState.Ready)?.tracks?.size,
                     refreshEnabled = hasPermission,
                     onRefresh = { libraryViewModel.loadLibrary(force = true) },
+                    onOpenSettings = onOpenSettings,
                 )
                 if (hasPermission && readyTracks.isNotEmpty()) {
                     LibrarySearchField(
                         query = searchQuery,
                         onQueryChange = { searchQuery = it },
                         resultCount = visibleTracks.size,
+                    )
+                    ShuffleActionBar(
+                        onShufflePlay = {
+                            val shuffled = visibleTracks.shuffled()
+                            if (shuffled.isNotEmpty()) actions.onTrackSelected(shuffled, 0)
+                        },
                     )
                 }
             }
@@ -382,7 +397,7 @@ fun LibraryScreen(
 
                             visibleTracks.isEmpty() -> MessageState(
                                 title = "لا توجد نتائج",
-                                body = "لم نعثر على أغانٍ تطابق \"$searchTerm\".",
+                                body = "لم نعثر على ملفات صوتية تطابق \"$searchTerm\".",
                                 actionLabel = "مسح البحث",
                                 onAction = { searchQuery = "" },
                             )
@@ -395,8 +410,8 @@ fun LibraryScreen(
                                 isSelectionMode = isSelectionMode,
                                 favoriteIds = playback.favoriteIds,
                                 bottomPadding = when {
-                                    isSelectionMode -> 132.dp
-                                    miniPlayerVisible -> 128.dp
+                                    isSelectionMode -> 128.dp
+                                    miniPlayerVisible -> 96.dp
                                     else -> 24.dp
                                 },
                                 onTrackClick = { index, track ->
@@ -419,7 +434,7 @@ fun LibraryScreen(
                                 },
                                 onPlayNext = { track ->
                                     actions.onPlayTracksNext(listOf(track))
-                                    showMessage("سيتم التشغيل بعد الأغنية الحالية")
+                                    showMessage("سيتم التشغيل بعد الملف الصوتي الحالي")
                                 },
                                 onToggleFavorite = { track ->
                                     val wasFavorite = track.id in playback.favoriteIds
@@ -453,7 +468,6 @@ fun LibraryScreen(
             MiniPlayer(
                 state = playback,
                 onTogglePlayPause = actions.onTogglePlayPause,
-                onPrevious = actions.onPrevious,
                 onNext = actions.onNext,
                 onOpen = onOpenNowPlaying,
                 modifier = Modifier
@@ -473,7 +487,7 @@ fun LibraryScreen(
                 .padding(
                     start = 16.dp,
                     end = 16.dp,
-                    bottom = if (miniPlayerVisible) 112.dp else 14.dp,
+                    bottom = if (miniPlayerVisible) 96.dp else 14.dp,
                 ),
         ) {
             MultiSelectActionBar(
@@ -497,7 +511,7 @@ fun LibraryScreen(
                 onPlayNext = {
                     actions.onPlayTracksNext(selectedTracks)
                     libraryViewModel.clearSelection()
-                    showMessage("سيتم التشغيل بعد الأغنية الحالية")
+                    showMessage("سيتم التشغيل بعد الملف الصوتي الحالي")
                 },
                 onProperties = {
                     if (selectedIds.size == 1) showPropertiesFor = selectedTracks.firstOrNull()
@@ -644,7 +658,9 @@ fun LibraryScreen(
         ModalBottomSheet(
             onDismissRequest = { showPropertiesFor = null },
             sheetState = propertiesSheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = NovaOpaqueSurface,
+            contentColor = Color.White,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         ) {
             TrackPropertiesContent(
                 track = propertiesTrack,
@@ -664,30 +680,33 @@ private fun SelectionTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onClose) {
             Icon(
                 imageVector = Icons.Default.Close,
                 contentDescription = "إغلاق",
-                tint = MaterialTheme.colorScheme.onBackground,
+                tint = Color.White,
             )
         }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "تم تحديد $selectedCount",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-        }
-        TextButton(onClick = onToggleSelectAll) {
-            Text(
-                text = if (allSelected) "إلغاء التحديد" else "تحديد الكل",
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
+        Text(
+            text = "تم تحديد $selectedCount",
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = if (allSelected) "إلغاء التحديد" else "تحديد الكل",
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable(onClick = onToggleSelectAll)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        )
     }
 }
 
@@ -705,18 +724,15 @@ private fun MultiSelectActionBar(
 ) {
     var moreExpanded by remember { mutableStateOf(false) }
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(32.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        shadowElevation = 12.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(NovaOpaqueSurface)
+            .padding(horizontal = 6.dp, vertical = 10.dp),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
@@ -733,10 +749,10 @@ private fun MultiSelectActionBar(
                 onClick = onShare,
             )
             ActionItem(
-                icon = Icons.Default.Edit,
-                label = "إعادة تسمية",
-                enabled = renameEnabled,
-                onClick = onRename,
+                icon = Icons.Default.FavoriteBorder,
+                label = "المفضلة",
+                enabled = true,
+                onClick = onAddFavorite,
             )
             Box {
                 ActionItem(
@@ -749,43 +765,38 @@ private fun MultiSelectActionBar(
                     expanded = moreExpanded,
                     onDismissRequest = { moreExpanded = false },
                     shape = RoundedCornerShape(18.dp),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    containerColor = NovaOpaqueSurface,
                 ) {
-                    DropdownMenuItem(
-                        text = { Text(text = "إضافة إلى المفضلة") },
-                        leadingIcon = {
-                            Icon(imageVector = Icons.Default.Favorite, contentDescription = null)
-                        },
+                    OverflowMenuItem(
+                        icon = Icons.Default.Edit,
+                        label = "إعادة تسمية",
+                        enabled = renameEnabled,
                         onClick = {
                             moreExpanded = false
-                            onAddFavorite()
+                            onRename()
                         },
                     )
-                    DropdownMenuItem(
-                        text = { Text(text = "إضافة إلى قائمة تشغيل") },
-                        leadingIcon = {
-                            Icon(imageVector = Icons.Default.PlaylistAdd, contentDescription = null)
-                        },
+                    OverflowMenuItem(
+                        icon = Icons.Default.PlaylistAdd,
+                        label = "إضافة إلى قائمة تشغيل",
+                        enabled = true,
                         onClick = {
                             moreExpanded = false
                             onAddToPlaylist()
                         },
                     )
-                    DropdownMenuItem(
-                        text = { Text(text = "تشغيل التالي") },
-                        leadingIcon = {
-                            Icon(imageVector = Icons.Default.QueueMusic, contentDescription = null)
-                        },
+                    OverflowMenuItem(
+                        icon = Icons.Default.PlaylistPlay,
+                        label = "تشغيل التالي",
+                        enabled = true,
                         onClick = {
                             moreExpanded = false
                             onPlayNext()
                         },
                     )
-                    DropdownMenuItem(
-                        text = { Text(text = "خصائص الملف") },
-                        leadingIcon = {
-                            Icon(imageVector = Icons.Default.Info, contentDescription = null)
-                        },
+                    OverflowMenuItem(
+                        icon = Icons.Default.Info,
+                        label = "معلومات الملف",
                         enabled = propertiesEnabled,
                         onClick = {
                             moreExpanded = false
@@ -799,17 +810,39 @@ private fun MultiSelectActionBar(
 }
 
 @Composable
+private fun OverflowMenuItem(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = {
+            Text(
+                text = label,
+                color = if (enabled) Color.White else Color.White.copy(alpha = 0.38f),
+            )
+        },
+        leadingIcon = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (enabled) Color.White else Color.White.copy(alpha = 0.38f),
+            )
+        },
+        enabled = enabled,
+        onClick = onClick,
+    )
+}
+
+@Composable
 private fun ActionItem(
     icon: ImageVector,
     label: String,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val tint = if (enabled) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-    }
+    val tint = if (enabled) Color.White else Color.White.copy(alpha = 0.38f)
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(20.dp))
@@ -826,7 +859,8 @@ private fun ActionItem(
         Spacer(Modifier.height(4.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
             color = tint,
             maxLines = 1,
         )
@@ -850,10 +884,10 @@ private fun TrackPropertiesContent(
             .padding(bottom = 28.dp),
     ) {
         Text(
-            text = "خصائص الملف",
-            style = MaterialTheme.typography.titleLarge,
+            text = "معلومات الملف",
+            fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = Color.White,
         )
         Spacer(Modifier.height(16.dp))
         val props = properties
@@ -864,7 +898,7 @@ private fun TrackPropertiesContent(
                     .height(160.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                CircularProgressIndicator(color = Color.White)
             }
         } else {
             PropertyRow(label = "اسم الملف", value = props.fileName)
@@ -889,15 +923,17 @@ private fun PropertyRow(label: String, value: String) {
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = Color.White.copy(alpha = 0.78f),
             modifier = Modifier.width(96.dp),
         )
         Spacer(Modifier.width(12.dp))
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
             modifier = Modifier.weight(1f),
         )
     }
@@ -908,53 +944,48 @@ private fun LibraryHeader(
     trackCount: Int?,
     refreshEnabled: Boolean,
     onRefresh: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 12.dp, top = 20.dp, bottom = 10.dp),
+            .padding(start = 20.dp, end = 8.dp, top = 18.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
             modifier = Modifier
                 .size(44.dp)
                 .clip(RoundedCornerShape(15.dp))
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primary,
-                            MaterialTheme.colorScheme.secondary,
-                        ),
-                    ),
-                ),
+                .background(Color.White.copy(alpha = 0.18f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Default.MusicNote,
+                imageVector = Icons.Default.AudioFile,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimary,
+                tint = Color.White,
                 modifier = Modifier.size(22.dp),
             )
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = stringResource(R.string.library_title),
-                style = MaterialTheme.typography.headlineMedium,
+                text = "Nova Audio",
+                fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
+                color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(Modifier.height(3.dp))
             Text(
                 text = if (trackCount == null) {
-                    stringResource(R.string.library_subtitle)
+                    "مكتبتك الصوتية على هذا الجهاز"
                 } else {
-                    stringResource(R.string.library_track_count, trackCount)
+                    "$trackCount ملف صوتي على هذا الجهاز"
                 },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color.White.copy(alpha = 0.88f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -964,16 +995,66 @@ private fun LibraryHeader(
             enabled = refreshEnabled,
             modifier = Modifier
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                .background(Color.White.copy(alpha = 0.16f)),
         ) {
             Icon(
                 imageVector = Icons.Default.Refresh,
-                contentDescription = stringResource(R.string.refresh),
-                tint = if (refreshEnabled) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                },
+                contentDescription = "تحديث المكتبة",
+                tint = if (refreshEnabled) Color.White else Color.White.copy(alpha = 0.40f),
+            )
+        }
+        IconButton(
+            onClick = onOpenSettings,
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.16f)),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Settings,
+                contentDescription = "الإعدادات",
+                tint = Color.White,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShuffleActionBar(onShufflePlay: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(top = 4.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "تشغيل عشوائي",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "خلط كل المقاطع الصوتية",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color.White.copy(alpha = 0.85f),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(CircleShape)
+                .background(Color.White)
+                .clickable(onClick = onShufflePlay),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Default.Shuffle,
+                contentDescription = "تشغيل عشوائي",
+                tint = NovaOnWhiteControl,
+                modifier = Modifier.size(22.dp),
             )
         }
     }
@@ -990,7 +1071,7 @@ private fun LibrarySearchField(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
-            .padding(bottom = 6.dp),
+            .padding(bottom = 4.dp),
     ) {
         OutlinedTextField(
             value = query,
@@ -998,8 +1079,9 @@ private fun LibrarySearchField(
             modifier = Modifier.fillMaxWidth(),
             placeholder = {
                 Text(
-                    text = "ابحث عن أغنية أو فنان أو ألبوم",
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "ابحث عن ملف صوتي أو فنان أو ألبوم",
+                    fontSize = 14.sp,
+                    color = Color.White.copy(alpha = 0.80f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1008,7 +1090,7 @@ private fun LibrarySearchField(
                 Icon(
                     imageVector = Icons.Default.Search,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = Color.White,
                 )
             },
             trailingIcon = {
@@ -1017,7 +1099,7 @@ private fun LibrarySearchField(
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = "مسح البحث",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = Color.White,
                         )
                     }
                 }
@@ -1027,20 +1109,27 @@ private fun LibrarySearchField(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                cursorColor = MaterialTheme.colorScheme.primary,
+                focusedContainerColor = Color.White.copy(alpha = 0.16f),
+                unfocusedContainerColor = Color.White.copy(alpha = 0.12f),
+                focusedBorderColor = Color.White,
+                unfocusedBorderColor = Color.White.copy(alpha = 0.30f),
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                cursorColor = Color.White,
+                focusedPlaceholderColor = Color.White.copy(alpha = 0.80f),
+                unfocusedPlaceholderColor = Color.White.copy(alpha = 0.80f),
+                focusedLeadingIconColor = Color.White,
+                unfocusedLeadingIconColor = Color.White,
+                focusedTrailingIconColor = Color.White,
+                unfocusedTrailingIconColor = Color.White,
             ),
         )
         if (query.isNotBlank()) {
             Text(
                 text = "$resultCount نتيجة",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color.White.copy(alpha = 0.85f),
                 modifier = Modifier.padding(start = 16.dp, top = 6.dp),
             )
         }
@@ -1068,19 +1157,18 @@ private fun TrackList(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            start = 16.dp,
-            end = 16.dp,
+            start = 8.dp,
+            end = 8.dp,
             top = 4.dp,
             bottom = bottomPadding,
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         itemsIndexed(
             items = tracks,
             key = { _, track -> track.id },
-            contentType = { _, _ -> "audio-track" },
+            contentType = { _, _ -> "audio-row" },
         ) { index, track ->
-            TrackCard(
+            TrackRow(
                 track = track,
                 isPlaying = track.id == currentTrackId && isPlaying,
                 isCurrent = track.id == currentTrackId,
@@ -1096,13 +1184,20 @@ private fun TrackList(
                 onProperties = { onProperties(track) },
                 onSelect = { onSelect(track) },
             )
+            if (index < tracks.lastIndex) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 64.dp, end = 12.dp),
+                    thickness = 1.dp,
+                    color = Color.White.copy(alpha = 0.14f),
+                )
+            }
         }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TrackCard(
+private fun TrackRow(
     track: AudioFile,
     isPlaying: Boolean,
     isCurrent: Boolean,
@@ -1119,66 +1214,40 @@ private fun TrackCard(
     onSelect: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val scheme = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(20.dp)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(
-                when {
-                    isSelected -> scheme.primaryContainer.copy(alpha = 0.35f)
-                    isCurrent -> scheme.surfaceContainerHigh
-                    else -> scheme.surface
-                },
-            )
-            .border(
-                width = 1.dp,
-                color = if (isSelected) {
-                    scheme.primary.copy(alpha = 0.6f)
-                } else {
-                    scheme.outline.copy(alpha = 0.35f)
-                },
-                shape = shape,
-            )
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (isSelected) Color.White.copy(alpha = 0.20f) else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = 6.dp, end = 2.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (isSelectionMode) {
             SelectionIndicator(isSelected = isSelected)
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(8.dp))
         }
 
         Box(contentAlignment = Alignment.BottomEnd) {
             TrackArtworkView(
                 track = track,
-                size = 56.dp,
-                corner = 14.dp,
-                modifier = if (isCurrent) {
-                    Modifier.border(
-                        width = 1.5.dp,
-                        color = scheme.primary.copy(alpha = 0.85f),
-                        shape = RoundedCornerShape(14.dp),
-                    )
-                } else {
-                    Modifier
-                },
+                size = 52.dp,
+                corner = 12.dp,
             )
             if (isCurrent) {
                 Box(
                     modifier = Modifier
-                        .padding(3.dp)
+                        .padding(2.dp)
                         .size(18.dp)
                         .clip(CircleShape)
-                        .background(scheme.primary),
+                        .background(Color.White),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                         contentDescription = null,
-                        tint = scheme.onPrimary,
+                        tint = NovaOnWhiteControl,
                         modifier = Modifier.size(11.dp),
                     )
                 }
@@ -1192,43 +1261,43 @@ private fun TrackCard(
                 text = track.title,
                 fontSize = 16.sp,
                 lineHeight = 20.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (isCurrent) scheme.primary else scheme.onSurface,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = track.artist,
                 fontSize = 13.sp,
                 lineHeight = 17.sp,
-                color = scheme.onSurfaceVariant,
+                fontWeight = FontWeight.Medium,
+                color = Color.White.copy(alpha = 0.85f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
 
-        Spacer(Modifier.width(8.dp))
-
         Text(
             text = track.formattedDuration,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (isCurrent) scheme.primary else scheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White.copy(alpha = 0.85f),
         )
 
         Box {
             IconButton(onClick = { menuExpanded = true }) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
-                    contentDescription = stringResource(R.string.more_options),
-                    tint = scheme.onSurfaceVariant,
+                    contentDescription = "خيارات إضافية",
+                    tint = Color.White,
                 )
             }
             DropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
                 shape = RoundedCornerShape(18.dp),
-                containerColor = scheme.surfaceContainerHigh,
+                containerColor = NovaOpaqueSurface,
             ) {
                 TrackMenuItem(
                     icon = Icons.Default.PlayArrow,
@@ -1239,7 +1308,7 @@ private fun TrackCard(
                     },
                 )
                 TrackMenuItem(
-                    icon = Icons.Default.QueueMusic,
+                    icon = Icons.Default.PlaylistPlay,
                     label = "تشغيل التالي",
                     onClick = {
                         menuExpanded = false
@@ -1248,11 +1317,7 @@ private fun TrackCard(
                 )
                 TrackMenuItem(
                     icon = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    label = if (isFavorite) {
-                        stringResource(R.string.favorite_remove)
-                    } else {
-                        stringResource(R.string.favorite_add)
-                    },
+                    label = if (isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
                     onClick = {
                         menuExpanded = false
                         onToggleFavorite()
@@ -1268,7 +1333,7 @@ private fun TrackCard(
                 )
                 TrackMenuItem(
                     icon = Icons.Default.Info,
-                    label = "خصائص الملف",
+                    label = "معلومات الملف",
                     onClick = {
                         menuExpanded = false
                         onProperties()
@@ -1294,8 +1359,14 @@ private fun TrackMenuItem(
     onClick: () -> Unit,
 ) {
     DropdownMenuItem(
-        text = { Text(text = label) },
-        leadingIcon = { Icon(imageVector = icon, contentDescription = null) },
+        text = { Text(text = label, color = Color.White) },
+        leadingIcon = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.White,
+            )
+        },
         onClick = onClick,
     )
 }
@@ -1306,20 +1377,14 @@ private fun SelectionIndicator(isSelected: Boolean) {
         modifier = Modifier
             .size(24.dp)
             .clip(CircleShape)
-            .background(
-                if (isSelected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                },
-            ),
+            .background(if (isSelected) Color.White else Color.White.copy(alpha = 0.24f)),
         contentAlignment = Alignment.Center,
     ) {
         if (isSelected) {
             Icon(
                 imageVector = Icons.Default.Check,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimary,
+                tint = NovaOnWhiteControl,
                 modifier = Modifier.size(16.dp),
             )
         }
@@ -1357,26 +1422,38 @@ internal fun TrackArtworkView(
             )
 
             else -> Icon(
-                imageVector = Icons.Default.MusicNote,
+                imageVector = Icons.Default.AudioFile,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
+                tint = Color.White,
                 modifier = Modifier.size(size * 0.4f),
             )
         }
     }
 }
 
+/** Dominant colour of the cached artwork, used for the subtle player backdrop tint. */
+@Composable
+internal fun rememberTrackDominantColor(track: AudioFile?): Color? {
+    val context = LocalContext.current
+    var dominant by remember(track?.id) { mutableStateOf<Color?>(null) }
+    LaunchedEffect(track?.id) {
+        val current = track ?: return@LaunchedEffect
+        val state = TrackArtworkCache.load(context.applicationContext, current)
+        dominant = (state as? TrackArtworkState.Loaded)?.dominant
+    }
+    return dominant
+}
+
 @Composable
 private fun placeholderBrush(seed: Long): Brush {
-    val scheme = MaterialTheme.colorScheme
-    val start = when ((seed and 0x3L).toInt()) {
-        0 -> scheme.primary
-        1 -> scheme.secondary
-        2 -> scheme.primaryContainer
-        else -> scheme.surfaceVariant
+    val colors = LocalNovaGradientTheme.current.colors
+    val start = colors.first().copy(alpha = 0.85f)
+    val end = colors.last().copy(alpha = 0.85f)
+    return if (seed % 2L == 0L) {
+        Brush.linearGradient(listOf(start, end))
+    } else {
+        Brush.linearGradient(listOf(end, start))
     }
-    val end = if (seed % 2L == 0L) scheme.primaryContainer else scheme.surfaceVariant
-    return Brush.linearGradient(listOf(start.copy(alpha = 0.7f), end))
 }
 
 private fun AudioFile.matchesSearch(query: String): Boolean =
@@ -1387,12 +1464,13 @@ private fun AudioFile.matchesSearch(query: String): Boolean =
 internal sealed interface TrackArtworkState {
     data object Missing : TrackArtworkState
 
-    data class Loaded(val image: ImageBitmap) : TrackArtworkState
+    data class Loaded(val image: ImageBitmap, val dominant: Color) : TrackArtworkState
 }
 
 private object TrackArtworkCache {
     private const val MAX_ENTRIES = 96
     private const val TARGET_PX = 160
+    private const val DOMINANT_SAMPLE = 16
     private const val ALBUM_ART_BASE = "content://media/external/audio/albumart"
 
     private val cache = LruCache<Long, TrackArtworkState>(MAX_ENTRIES)
@@ -1414,8 +1492,41 @@ private object TrackArtworkCache {
             val bitmap = runCatching {
                 albumArtBitmap(context, track) ?: embeddedArtworkBitmap(context, track)
             }.getOrNull()
-            bitmap?.asImageBitmap()?.let(TrackArtworkState::Loaded) ?: TrackArtworkState.Missing
+            if (bitmap == null) {
+                TrackArtworkState.Missing
+            } else {
+                val image = bitmap.asImageBitmap()
+                TrackArtworkState.Loaded(image, dominantColorOf(image))
+            }
         }
+
+    /** Averages a coarse pixel grid so each screen can tint its backdrop with the artwork. */
+    private fun dominantColorOf(image: ImageBitmap): Color {
+        val pixels = image.toPixelMap()
+        var red = 0f
+        var green = 0f
+        var blue = 0f
+        var count = 0
+        val stepX = (pixels.width / DOMINANT_SAMPLE).coerceAtLeast(1)
+        val stepY = (pixels.height / DOMINANT_SAMPLE).coerceAtLeast(1)
+        var y = 0
+        while (y < pixels.height) {
+            var x = 0
+            while (x < pixels.width) {
+                val pixel = pixels[x, y]
+                if (pixel.alpha > 0.5f) {
+                    red += pixel.red
+                    green += pixel.green
+                    blue += pixel.blue
+                    count++
+                }
+                x += stepX
+            }
+            y += stepY
+        }
+        if (count == 0) return Color.Transparent
+        return Color(red / count, green / count, blue / count)
+    }
 
     private fun albumArtBitmap(context: Context, track: AudioFile): Bitmap? {
         val resolver = context.contentResolver
@@ -1482,39 +1593,54 @@ private fun PermissionGate(
             modifier = Modifier
                 .size(72.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)),
+                .background(Color.White.copy(alpha = 0.18f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Default.PlayArrow,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = Color.White,
                 modifier = Modifier.size(36.dp),
             )
         }
         Spacer(Modifier.height(24.dp))
         Text(
-            text = stringResource(R.string.permission_title),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onBackground,
+            text = "اسمح لتطبيق Nova Audio بالوصول إلى ملفاتك الصوتية",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            text = stringResource(R.string.permission_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = "امنح الوصول إلى الملفات الصوتية على هذا الجهاز لبناء مكتبتك. لا يغادر أي شيء هاتفك.",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = Color.White.copy(alpha = 0.88f),
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(24.dp))
-        Button(onClick = onRequest) {
-            Text(text = stringResource(R.string.permission_grant))
+        Button(
+            onClick = onRequest,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color.White,
+                contentColor = NovaOnWhiteControl,
+            ),
+        ) {
+            Text(text = "السماح بالوصول", fontWeight = FontWeight.Bold)
         }
         if (denied) {
-            TextButton(onClick = onOpenSettings) {
-                Text(text = stringResource(R.string.open_settings))
-            }
+            Text(
+                text = "فتح إعدادات التطبيق",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier
+                    .padding(top = 10.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onOpenSettings)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            )
         }
     }
 }
@@ -1525,7 +1651,7 @@ private fun LoadingState() {
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
-        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+        CircularProgressIndicator(color = Color.White)
     }
 }
 
@@ -1545,21 +1671,28 @@ private fun MessageState(
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onBackground,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(10.dp))
         Text(
             text = body,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = Color.White.copy(alpha = 0.88f),
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(24.dp))
-        Button(onClick = onAction) {
-            Text(text = actionLabel)
+        Button(
+            onClick = onAction,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color.White,
+                contentColor = NovaOnWhiteControl,
+            ),
+        ) {
+            Text(text = actionLabel, fontWeight = FontWeight.Bold)
         }
     }
 }

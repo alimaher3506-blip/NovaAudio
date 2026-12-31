@@ -3,6 +3,9 @@ package com.nova.audio.ui.theme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.nova.audio.data.DEFAULT_THEME_INDEX
 
 private val NovaDarkColorScheme = darkColorScheme(
     primary = NovaOrange,
@@ -33,9 +36,15 @@ private val NovaDarkColorScheme = darkColorScheme(
 )
 
 @Composable
-fun NovaAudioTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = NovaDarkColorScheme,
-        content = content,
-    )
+fun NovaAudioTheme(themeIndex: Int = DEFAULT_THEME_INDEX, content: @Composable () -> Unit) {
+    val theme = gradientThemeAt(themeIndex)
+    CompositionLocalProvider(LocalNovaGradientTheme provides theme) {
+        MaterialTheme(
+            colorScheme = NovaDarkColorScheme,
+            content = content,
+        )
+    }
 }
+
+/** Active gradient theme; every screen reads it to paint its own full-screen backdrop. */
+val LocalNovaGradientTheme = staticCompositionLocalOf { gradientThemeAt(DEFAULT_THEME_INDEX) }

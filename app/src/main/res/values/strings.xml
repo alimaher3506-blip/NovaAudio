@@ -3,12 +3,12 @@
     <string name="app_name">Nova Audio</string>
     <string name="library_title">Nova Audio</string>
     <string name="library_subtitle">Your local library</string>
-    <string name="library_track_count">%1$d tracks on this device</string>
-    <string name="permission_title">Let Nova Audio see your music</string>
-    <string name="permission_body">Grant access to audio on this device to build your library. Nothing leaves your phone.</string>
+    <string name="library_track_count">%1$d audio files on this device</string>
+    <string name="permission_title">Let Nova Audio see your audio files</string>
+    <string name="permission_body">Grant access to audio files on this device to build your library. Nothing leaves your phone.</string>
     <string name="permission_grant">Allow access</string>
     <string name="open_settings">Open app settings</string>
-    <string name="empty_state_title">No tracks found</string>
+    <string name="empty_state_title">No audio files found</string>
     <string name="empty_state_body">Add audio files to this device, then refresh the library.</string>
     <string name="error_title">Library unavailable</string>
     <string name="retry">Try again</string>
@@ -23,7 +23,7 @@
     <string name="sleep_timer_off">Off</string>
     <string name="sleep_timer_remaining">Sleep timer ends in %1$s</string>
     <string name="minutes_format">%1$d min</string>
-    <string name="track_info">Track info</string>
+    <string name="track_info">File info</string>
     <string name="track_info_title">Title</string>
     <string name="track_info_artist">Artist</string>
     <string name="track_info_album">Album</string>
