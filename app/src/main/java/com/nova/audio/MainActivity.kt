@@ -25,6 +25,7 @@ import com.nova.audio.playback.PlaybackViewModel
 import com.nova.audio.ui.library.LibraryScreen
 import com.nova.audio.ui.player.NowPlayingScreen
 import com.nova.audio.ui.player.PlaybackActions
+import com.nova.audio.ui.theme.NovaAccent
 import com.nova.audio.ui.theme.NovaAudioTheme
 
 class MainActivity : ComponentActivity() {
@@ -33,15 +34,24 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            NovaAudioTheme {
-                NovaAudioApp()
+            var accentKey by rememberSaveable { mutableStateOf(NovaAccent.Orange.key) }
+            val accent = remember(accentKey) { NovaAccent.fromKey(accentKey) }
+            NovaAudioTheme(accent = accent) {
+                NovaAudioApp(
+                    accent = accent,
+                    onAccentChange = { accentKey = it.key },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun NovaAudioApp(playbackViewModel: PlaybackViewModel = viewModel()) {
+private fun NovaAudioApp(
+    accent: NovaAccent,
+    onAccentChange: (NovaAccent) -> Unit,
+    playbackViewModel: PlaybackViewModel = viewModel(),
+) {
     val context = LocalContext.current
     val playback by playbackViewModel.state.collectAsStateWithLifecycle()
     var showNowPlaying by rememberSaveable { mutableStateOf(false) }
@@ -98,6 +108,8 @@ private fun NovaAudioApp(playbackViewModel: PlaybackViewModel = viewModel()) {
             playback = playback,
             actions = actions,
             onOpenNowPlaying = { showNowPlaying = true },
+            accent = accent,
+            onAccentChange = onAccentChange,
         )
     }
 }

@@ -10,6 +10,9 @@ data class AudioFile(
     val album: String,
     val durationMs: Long,
     val uri: Uri,
+    val dateAddedMs: Long = 0L,
+    val folder: String = "",
+    val albumId: Long = 0L,
 ) {
     val formattedDuration: String
         get() {

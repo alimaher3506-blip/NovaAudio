@@ -88,6 +88,12 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         initialValue = emptyList(),
     )
 
+    val playlistTracks: StateFlow<Map<String, Set<Long>>> = preferences.playlistContents.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyMap(),
+    )
+
     private var hasLoadedOnce = false
 
     fun loadLibrary(force: Boolean = false) {
@@ -113,6 +119,19 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
                 hasLoadedOnce = true
             }
         }
+    }
+
+    /** Runs a real MediaStore rescan; returns false when the scan could not be completed. */
+    suspend fun rescanLibrary(): Boolean = runCatching { repository.rescanLibrary() }
+        .onSuccess { tracks ->
+            _uiState.value = LibraryUiState.Ready(tracks)
+            hasLoadedOnce = true
+        }
+        .isSuccess
+
+    fun createPlaylist(name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch { preferences.createPlaylist(name) }
     }
 
     fun removeTracksFromLibrary(ids: Set<Long>) {

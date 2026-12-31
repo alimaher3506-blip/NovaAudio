@@ -30,6 +30,17 @@ class UserPreferencesRepository(context: Context) {
             .sortedWith(String.CASE_INSENSITIVE_ORDER)
     }
 
+    /** Track ids per playlist, resolved against the same store so playlists can be played back. */
+    val playlistContents: Flow<Map<String, Set<Long>>> = appContext.novaUserDataStore.data.map { preferences ->
+        preferences[PLAYLIST_NAMES].orEmpty()
+            .sortedWith(String.CASE_INSENSITIVE_ORDER)
+            .associateWith { name ->
+                preferences[playlistTracksKey(name)].orEmpty()
+                    .mapNotNull { it.toLongOrNull() }
+                    .toSet()
+            }
+    }
+
     suspend fun setFavorites(ids: Set<Long>) = withContext(Dispatchers.IO) {
         appContext.novaUserDataStore.edit { preferences ->
             preferences[FAVORITE_IDS] = ids.map(Long::toString).toSet()
