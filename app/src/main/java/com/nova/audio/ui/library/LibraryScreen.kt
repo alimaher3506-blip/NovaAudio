@@ -135,6 +135,7 @@ import com.nova.audio.playback.PlaybackState
 import com.nova.audio.ui.player.MiniPlayer
 import com.nova.audio.ui.player.NovaFavoriteRed
 import com.nova.audio.ui.player.PlaybackActions
+import com.nova.audio.ui.player.formatPlaybackTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -152,6 +153,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import com.nova.audio.data.NovaTabKeys
@@ -159,7 +161,6 @@ import com.nova.audio.ui.theme.LocalNovaTheme
 import com.nova.audio.ui.theme.NovaHeaderPill
 import com.nova.audio.ui.theme.NovaMultiSelectBar
 import com.nova.audio.ui.theme.NovaPillSelected
-import com.nova.audio.ui.theme.NovaPillUnselectedText
 import com.nova.audio.ui.theme.NovaPillText
 import com.nova.audio.ui.theme.NovaPillUnselected
 import com.nova.audio.ui.theme.NovaPlayerChrome
@@ -465,6 +466,16 @@ fun LibraryScreen(
                             if (value.isNotBlank()) activeTab = NovaTabKeys.ALL
                         },
                         resultCount = visibleTracks.size,
+                    )
+                }
+                if (hasPermission && !searchExpanded && searchTerm.isEmpty() &&
+                    playback.currentTrack != null
+                ) {
+                    Spacer(Modifier.height(8.dp))
+                    SpotlightResumeCard(
+                        playback = playback,
+                        onTogglePlayPause = actions.onTogglePlayPause,
+                        onOpen = onOpenNowPlaying,
                     )
                 }
                 if (hasPermission && readyTracks.isNotEmpty()) {
@@ -1027,6 +1038,7 @@ private fun LibraryTopBar(
     onOpenSettings: () -> Unit,
 ) {
     var sortExpanded by remember { mutableStateOf(false) }
+    val accent = LocalNovaTheme.current.accent
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Row(
@@ -1036,20 +1048,27 @@ private fun LibraryTopBar(
                 .padding(top = 6.dp)
                 .height(42.dp)
                 .clip(CircleShape)
-                .background(NovaHeaderPill),
+                .background(Color(0x38000000))
+                .border(BorderStroke(1.dp, Color(0x22FFFFFF)), CircleShape),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "Nova Audio",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = NovaTextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+            Row(
                 modifier = Modifier
                     .weight(1f)
                     .padding(start = 16.dp, end = 8.dp),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BrandGlowDot(accent = accent)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Nova Player",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFAFFFFFF),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             HeaderIconButton(
                 icon = Icons.Default.Search,
                 contentDescription = "بحث",
@@ -1107,6 +1126,28 @@ private fun LibraryTopBar(
 }
 
 @Composable
+private fun BrandGlowDot(accent: Color) {
+    Box(contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .size(14.dp)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(accent.copy(alpha = 0.55f), Color.Transparent),
+                    ),
+                    CircleShape,
+                ),
+        )
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(accent),
+        )
+    }
+}
+
+@Composable
 private fun HeaderIconButton(
     icon: ImageVector,
     contentDescription: String,
@@ -1115,9 +1156,9 @@ private fun HeaderIconButton(
 ) {
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(36.dp)
             .clip(CircleShape)
-            .background(if (active) Color.White.copy(alpha = 0.2f) else Color.Transparent)
+            .background(if (active) Color(0x4DFFFFFF) else Color(0x2E000000))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -1125,7 +1166,7 @@ private fun HeaderIconButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = Color.White,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(19.dp),
         )
     }
 }
@@ -1241,16 +1282,145 @@ private fun LibraryTabBar(
                 val isSelected = key == selected
                 Box(
                     modifier = Modifier
+                        .height(36.dp)
                         .clip(CircleShape)
-                        .background(if (isSelected) NovaPillSelected else Color.Transparent)
+                        .background(
+                            if (isSelected) Color(0xF2FFFFFF) else Color(0x2B000000),
+                        )
+                        .border(
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (isSelected) Color.Transparent else Color(0x1AFFFFFF),
+                            ),
+                            shape = CircleShape,
+                        )
                         .clickable { onSelect(key) }
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         text = libraryTabLabel(key),
                         fontSize = 13.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) NovaPillText else NovaPillUnselectedText,
+                        color = if (isSelected) Color(0xFF181A1F) else Color(0xE6FFFFFF),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Compact liquid-glass spotlight that surfaces the last listened track between the header and the
+ * tab bar. Capped at 94.dp so it never crowds the track list.
+ */
+@Composable
+private fun SpotlightResumeCard(
+    playback: PlaybackState,
+    onTogglePlayPause: () -> Unit,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val track = playback.currentTrack ?: return
+    val duration = if (playback.durationMs > 0L) playback.durationMs else track.durationMs
+    val progress = if (duration > 0L) {
+        (playback.currentPositionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    val remainingMs = (duration - playback.currentPositionMs).coerceAtLeast(0L)
+    val shape = RoundedCornerShape(20.dp)
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .height(94.dp)
+                .clip(shape)
+                .background(Color(0x36000000))
+                .border(BorderStroke(1.dp, Color(0x2EFFFFFF)), shape)
+                .clickable { if (playback.isPlaying) onOpen() else onTogglePlayPause() }
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "استكمال الاستماع",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = NovaTextSecondary,
+                    maxLines = 1,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = track.title,
+                    fontSize = 15.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = NovaTextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = displayArtist(track.artist),
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
+                    color = NovaTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Spacer(Modifier.width(10.dp))
+
+            Text(
+                text = formatPlaybackTime(remainingMs),
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                fontSize = 11.sp,
+                color = NovaTextSecondary,
+            )
+
+            Spacer(Modifier.width(10.dp))
+
+            Box(
+                modifier = Modifier.size(54.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.size(54.dp),
+                    color = Color.White,
+                    strokeWidth = 2.dp,
+                    trackColor = Color.White.copy(alpha = 0.16f),
+                    strokeCap = StrokeCap.Round,
+                )
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.34f),
+                                    Color.White.copy(alpha = 0.12f),
+                                ),
+                            ),
+                        )
+                        .clickable(onClick = onTogglePlayPause),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (playback.isPlaying) {
+                            Icons.Default.Pause
+                        } else {
+                            Icons.Default.PlayArrow
+                        },
+                        contentDescription = if (playback.isPlaying) "إيقاف مؤقت" else "تشغيل",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
@@ -1268,6 +1438,18 @@ private enum class NovaSortMode(val label: String) {
 
 private const val UNKNOWN_ALBUM = "بدون ألبوم"
 private const val UNKNOWN_FOLDER = "التخزين"
+
+/** Neutral label used instead of blank or placeholder artist metadata. */
+private const val AUDIO_FILE_LABEL = "ملف صوتي"
+
+private fun displayArtist(artist: String): String {
+    val trimmed = artist.trim()
+    val unknown = trimmed.isEmpty() ||
+        trimmed.equals("Unknown artist", ignoreCase = true) ||
+        trimmed.equals("<unknown>", ignoreCase = true) ||
+        trimmed.equals("unknown", ignoreCase = true)
+    return if (unknown) AUDIO_FILE_LABEL else trimmed
+}
 
 private fun libraryTabLabel(key: String): String = when (key) {
     NovaTabKeys.ALL -> "الكل"
@@ -1566,7 +1748,7 @@ private fun LibraryTabContent(
                                     key = album,
                                     title = album,
                                     subtitle = "${albumTracks.size} ملف صوتي · " +
-                                        albumTracks.first().artist,
+                                        displayArtist(albumTracks.first().artist),
                                 )
                             },
                         onOpen = onOpenCollection,
@@ -1866,23 +2048,13 @@ private fun TrackRow(
             )
             Spacer(Modifier.height(3.dp))
             Text(
-                text = track.artist,
+                text = displayArtist(track.artist),
                 fontSize = 13.sp,
                 lineHeight = 17.sp,
                 color = NovaTextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-
-        if (isFavorite) {
-            Icon(
-                imageVector = Icons.Default.Favorite,
-                contentDescription = "في المفضلة",
-                tint = NovaFavoriteRed,
-                modifier = Modifier.size(14.dp),
-            )
-            Spacer(Modifier.width(6.dp))
         }
 
         Spacer(Modifier.width(8.dp))
@@ -1893,6 +2065,18 @@ private fun TrackRow(
             fontWeight = FontWeight.Medium,
             color = NovaTextSecondary,
         )
+
+        // Ruby heart sits directly beside the row menu so favorites read at a glance.
+        if (isFavorite) {
+            Icon(
+                imageVector = Icons.Default.Favorite,
+                contentDescription = "في المفضلة",
+                tint = NovaFavoriteRed,
+                modifier = Modifier
+                    .padding(start = 6.dp)
+                    .size(15.dp),
+            )
+        }
 
         Box {
             Box(
