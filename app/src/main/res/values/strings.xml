@@ -2,8 +2,6 @@
 <resources>
     <string name="app_name">Nova Audio</string>
     <string name="library_title">Nova Audio</string>
-    <string name="library_subtitle">Your local library</string>
-    <string name="library_track_count">%1$d tracks on this device</string>
     <string name="permission_title">Let Nova Audio see your audio files</string>
     <string name="permission_body">Grant access to audio on this device to build your library. Nothing leaves your phone.</string>
     <string name="permission_grant">Allow access</string>
@@ -29,8 +27,6 @@
     <string name="track_info_album">Album</string>
     <string name="track_info_duration">Duration</string>
     <string name="track_info_position">In queue</string>
-    <string name="favorite_add">Add to favorites</string>
-    <string name="favorite_remove">Remove from favorites</string>
     <string name="shuffle_on">Shuffle on</string>
     <string name="shuffle_off">Shuffle off</string>
     <string name="repeat_off">Repeat off</string>
