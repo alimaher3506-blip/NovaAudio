@@ -1,30 +1,36 @@
 package com.nova.audio.ui.player
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import android.content.ContentUris
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.provider.MediaStore
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -60,10 +66,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,19 +81,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import com.nova.audio.R
 import com.nova.audio.data.AudioFile
 import com.nova.audio.playback.PlaybackState
-import kotlin.math.PI
-import kotlin.math.sin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private val AlbumArtCorner = 24.dp
+private const val ARTWORK_TARGET_PX = 1024
+private const val ALBUM_ART_BASE = "content://media/external/audio/albumart"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -103,65 +120,99 @@ fun NowPlayingScreen(
     val track = state.currentTrack
     val sheetState = rememberModalBottomSheetState()
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp)
-            .verticalScroll(rememberScrollState()),
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        MaterialTheme.colorScheme.surfaceContainerLow,
+                        MaterialTheme.colorScheme.background,
+                    ),
+                ),
+            ),
     ) {
-        NowPlayingTopBar(
-            title = track?.title ?: stringResource(R.string.nothing_playing),
-            subtitle = track?.album?.takeIf { it.isNotBlank() }
-                ?: stringResource(R.string.now_playing_source),
-            speedLabel = formatPlaybackSpeed(state.playbackSpeed),
-            sleepLabel = state.sleepTimerRemainingMs.takeIf { it > 0L }
-                ?.let(::formatPlaybackTime),
-            onCollapse = onCollapse,
-            onPlaybackSpeedClick = { showSpeedDialog = true },
-            onSleepTimerClick = { showSleepDialog = true },
-            onTrackInfoClick = { showInfoDialog = true },
-        )
+        val compact = maxHeight < 700.dp
+        val artworkSize = minOf(
+            maxWidth - 48.dp,
+            maxHeight * (if (compact) 0.30f else 0.42f),
+        ).coerceIn(140.dp, 340.dp)
 
-        Spacer(Modifier.height(18.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 24.dp),
+        ) {
+            NowPlayingTopBar(
+                eyebrow = track?.album?.takeIf { it.isNotBlank() }
+                    ?: stringResource(R.string.now_playing_source),
+                speedLabel = formatPlaybackSpeed(state.playbackSpeed),
+                sleepLabel = state.sleepTimerRemainingMs.takeIf { it > 0L }
+                    ?.let(::formatPlaybackTime),
+                onCollapse = onCollapse,
+                onPlaybackSpeedClick = { showSpeedDialog = true },
+                onSleepTimerClick = { showSleepDialog = true },
+                onTrackInfoClick = { showInfoDialog = true },
+            )
 
-        AlbumArtPanel(isPlaying = state.isPlaying)
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                val viewportHeight = maxHeight
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .heightIn(min = viewportHeight)
+                        .padding(vertical = 8.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    AlbumArtContainer(track = track, size = artworkSize)
 
-        Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(24.dp))
 
-        TrackHeader(
-            track = track,
-            isFavorite = track != null && track.id in state.favoriteIds,
-            onToggleFavorite = { track?.let { actions.onToggleFavorite(it.id) } },
-        )
+                    TrackHeader(
+                        track = track,
+                        isFavorite = track != null && track.id in state.favoriteIds,
+                        onToggleFavorite = { track?.let { actions.onToggleFavorite(it.id) } },
+                    )
 
-        Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(16.dp))
 
-        SeekSection(
-            trackId = track?.id,
-            positionMs = state.currentPositionMs,
-            durationMs = state.durationMs,
-            onSeek = actions.onSeek,
-        )
+                    SeekSection(
+                        trackId = track?.id,
+                        positionMs = state.currentPositionMs,
+                        durationMs = state.durationMs,
+                        onSeek = actions.onSeek,
+                    )
 
-        Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
 
-        TransportControls(
-            isPlaying = state.isPlaying,
-            isBuffering = state.isBuffering,
-            shuffleEnabled = state.shuffleEnabled,
-            repeatMode = state.repeatMode,
-            onTogglePlayPause = actions.onTogglePlayPause,
-            onPrevious = actions.onPrevious,
-            onNext = actions.onNext,
-            onToggleShuffle = actions.onToggleShuffle,
-            onCycleRepeat = actions.onCycleRepeat,
-            onOpenQueue = { showQueueSheet = true },
-        )
+                    TransportControls(
+                        isPlaying = state.isPlaying,
+                        isBuffering = state.isBuffering,
+                        shuffleEnabled = state.shuffleEnabled,
+                        repeatMode = state.repeatMode,
+                        onTogglePlayPause = actions.onTogglePlayPause,
+                        onPrevious = actions.onPrevious,
+                        onNext = actions.onNext,
+                        onToggleShuffle = actions.onToggleShuffle,
+                        onCycleRepeat = actions.onCycleRepeat,
+                    )
 
-        Spacer(Modifier.height(20.dp))
+                    Spacer(Modifier.height(4.dp))
+
+                    QueueAction(
+                        queueSize = state.queue.size,
+                        onClick = { showQueueSheet = true },
+                    )
+                }
+            }
+        }
     }
 
     if (showSpeedDialog) {
@@ -216,8 +267,7 @@ fun NowPlayingScreen(
 
 @Composable
 private fun NowPlayingTopBar(
-    title: String,
-    subtitle: String,
+    eyebrow: String,
     speedLabel: String,
     sleepLabel: String?,
     onCollapse: () -> Unit,
@@ -230,7 +280,7 @@ private fun NowPlayingTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp),
+            .heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onCollapse) {
@@ -240,28 +290,17 @@ private fun NowPlayingTopBar(
                 tint = MaterialTheme.colorScheme.onSurface,
             )
         }
-        Column(
-            modifier = Modifier.weight(1f),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
-        }
+        Text(
+            text = eyebrow,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp),
+        )
         Box {
             IconButton(onClick = { menuExpanded = true }) {
                 Icon(
@@ -328,91 +367,128 @@ private fun NowPlayingTopBar(
 }
 
 @Composable
-private fun AlbumArtPanel(isPlaying: Boolean) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .aspectRatio(1f)
-            .clip(RoundedCornerShape(28.dp))
-            .background(
-                Brush.linearGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.surfaceVariant,
-                        MaterialTheme.colorScheme.surfaceContainerHigh,
-                        MaterialTheme.colorScheme.surfaceVariant,
-                    ),
-                ),
-            )
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(28.dp),
-            ),
-        contentAlignment = Alignment.Center,
+private fun AlbumArtContainer(
+    track: AudioFile?,
+    size: Dp,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    var artwork by remember(track?.id) { mutableStateOf<ImageBitmap?>(null) }
+
+    LaunchedEffect(track?.id) {
+        artwork = null
+        val current = track ?: return@LaunchedEffect
+        artwork = withContext(Dispatchers.IO) {
+            runCatching { loadArtwork(context.applicationContext, current)?.asImageBitmap() }.getOrNull()
+        }
+    }
+
+    Surface(
+        modifier = modifier.size(size),
+        shape = RoundedCornerShape(AlbumArtCorner),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 12.dp,
+        tonalElevation = 2.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
     ) {
         Box(
-            modifier = Modifier
-                .size(210.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.30f),
-                            Color.Transparent,
-                        ),
-                    ),
-                ),
-        )
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                imageVector = Icons.Default.MusicNote,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(60.dp),
-            )
-            Spacer(Modifier.height(26.dp))
-            Waveform(
-                isPlaying = isPlaying,
-                modifier = Modifier.fillMaxWidth(0.68f),
-            )
+            modifier = Modifier.size(size),
+            contentAlignment = Alignment.Center,
+        ) {
+            ArtworkPlaceholder(size = size)
+            artwork?.let { image ->
+                Image(
+                    bitmap = image,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize(),
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun Waveform(isPlaying: Boolean, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "waveform")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "waveformPhase",
-    )
-
-    Row(
-        modifier = modifier.height(54.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        repeat(WAVE_BAR_COUNT) { index ->
-            val wave = 0.5f + 0.5f * sin(if (isPlaying) phase + index * 0.55f else index * 0.55f)
-            val heightFactor = if (isPlaying) 0.22f + 0.78f * wave else 0.25f + 0.45f * wave
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height((54 * heightFactor).dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(
-                        MaterialTheme.colorScheme.primary.copy(
-                            alpha = if (isPlaying) 0.9f else 0.4f,
-                        ),
+private fun ArtworkPlaceholder(size: Dp) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .size(size)
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        scheme.surfaceVariant,
+                        scheme.primaryContainer.copy(alpha = 0.55f),
                     ),
-            )
-        }
+                ),
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(size * 0.55f)
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        listOf(scheme.primary.copy(alpha = 0.28f), Color.Transparent),
+                    ),
+                ),
+        )
+        Icon(
+            imageVector = Icons.Default.MusicNote,
+            contentDescription = null,
+            tint = scheme.onPrimaryContainer.copy(alpha = 0.85f),
+            modifier = Modifier.size(size * 0.28f),
+        )
     }
+}
+
+/** Player artwork decodes at a larger sample target than the library thumbnails. */
+private fun loadArtwork(context: Context, track: AudioFile): Bitmap? =
+    albumArtworkBitmap(context, track) ?: embeddedArtworkBitmap(context, track)
+
+private fun albumArtworkBitmap(context: Context, track: AudioFile): Bitmap? {
+    val resolver = context.contentResolver
+    val albumId = resolver.query(
+        track.uri,
+        arrayOf(MediaStore.Audio.Media.ALBUM_ID),
+        null,
+        null,
+        null,
+    )?.use { cursor ->
+        if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+    } ?: return null
+    if (albumId <= 0L) return null
+    val artworkUri = ContentUris.withAppendedId(Uri.parse(ALBUM_ART_BASE), albumId)
+    return runCatching {
+        resolver.openInputStream(artworkUri)?.use { decodeSampledArtwork(it.readBytes()) }
+    }.getOrNull()
+}
+
+private fun embeddedArtworkBitmap(context: Context, track: AudioFile): Bitmap? =
+    runCatching {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, track.uri)
+            retriever.embeddedPicture?.let(::decodeSampledArtwork)
+        } finally {
+            retriever.release()
+        }
+    }.getOrNull()
+
+private fun decodeSampledArtwork(bytes: ByteArray): Bitmap? {
+    if (bytes.isEmpty()) return null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sampleSize = 1
+    while (bounds.outWidth / (sampleSize * 2) >= ARTWORK_TARGET_PX &&
+        bounds.outHeight / (sampleSize * 2) >= ARTWORK_TARGET_PX
+    ) {
+        sampleSize *= 2
+    }
+    val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
 }
 
 @Composable
@@ -428,34 +504,61 @@ private fun TrackHeader(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = track?.title ?: stringResource(R.string.nothing_playing),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
+                fontSize = 24.sp,
+                lineHeight = 30.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Start,
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = track?.artist ?: stringResource(R.string.unknown_artist),
-                style = MaterialTheme.typography.bodyMedium,
+                text = track?.artist?.takeIf { it.isNotBlank() }
+                    ?: stringResource(R.string.unknown_artist),
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Start,
             )
         }
-        IconButton(onClick = onToggleFavorite, enabled = track != null) {
-            Icon(
-                imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                contentDescription = stringResource(
-                    if (isFavorite) R.string.favorite_remove else R.string.favorite_add,
-                ),
-                tint = if (isFavorite) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-            )
-        }
+        FavoriteButton(
+            isFavorite = isFavorite,
+            enabled = track != null,
+            onClick = onToggleFavorite,
+        )
+    }
+}
+
+@Composable
+private fun FavoriteButton(
+    isFavorite: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val tint by animateColorAsState(
+        targetValue = if (isFavorite) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        label = "favoriteTint",
+    )
+
+    IconButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.size(48.dp),
+    ) {
+        Icon(
+            imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+            contentDescription = stringResource(
+                if (isFavorite) R.string.favorite_remove else R.string.favorite_add,
+            ),
+            tint = tint,
+        )
     }
 }
 
@@ -482,6 +585,7 @@ private fun SeekSection(
                 dragValue = null
             },
             valueRange = 0f..max,
+            enabled = duration > 0L,
             colors = SliderDefaults.colors(
                 thumbColor = MaterialTheme.colorScheme.primary,
                 activeTrackColor = MaterialTheme.colorScheme.primary,
@@ -490,20 +594,36 @@ private fun SeekSection(
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            TimeLabel(
                 text = formatPlaybackTime(position.toLong()),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                alignment = TextAlign.Start,
+                modifier = Modifier.weight(1f),
             )
-            Text(
+            TimeLabel(
                 text = "-${formatPlaybackTime(remaining)}",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                alignment = TextAlign.End,
+                modifier = Modifier.weight(1f),
             )
         }
     }
+}
+
+@Composable
+private fun TimeLabel(
+    text: String,
+    alignment: TextAlign,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        textAlign = alignment,
+        modifier = modifier.widthIn(min = 56.dp),
+    )
 }
 
 @Composable
@@ -517,14 +637,11 @@ private fun TransportControls(
     onNext: () -> Unit,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
-    onOpenQueue: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp),
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         PlayerControlButton(
             icon = Icons.Default.Shuffle,
@@ -536,16 +653,14 @@ private fun TransportControls(
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
-            buttonSize = 40.dp,
-            iconSize = 21.dp,
+            iconSize = 22.dp,
             onClick = onToggleShuffle,
         )
         PlayerControlButton(
             icon = Icons.Default.SkipPrevious,
             contentDescription = stringResource(R.string.previous_track),
             tint = MaterialTheme.colorScheme.onSurface,
-            buttonSize = 44.dp,
-            iconSize = 30.dp,
+            iconSize = 32.dp,
             onClick = onPrevious,
         )
         PlayPauseButton(
@@ -557,8 +672,7 @@ private fun TransportControls(
             icon = Icons.Default.SkipNext,
             contentDescription = stringResource(R.string.next_track),
             tint = MaterialTheme.colorScheme.onSurface,
-            buttonSize = 44.dp,
-            iconSize = 30.dp,
+            iconSize = 32.dp,
             onClick = onNext,
         )
         PlayerControlButton(
@@ -575,17 +689,8 @@ private fun TransportControls(
             } else {
                 MaterialTheme.colorScheme.primary
             },
-            buttonSize = 40.dp,
-            iconSize = 21.dp,
+            iconSize = 22.dp,
             onClick = onCycleRepeat,
-        )
-        PlayerControlButton(
-            icon = Icons.Default.QueueMusic,
-            contentDescription = stringResource(R.string.open_queue),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            buttonSize = 40.dp,
-            iconSize = 21.dp,
-            onClick = onOpenQueue,
         )
     }
 }
@@ -595,13 +700,12 @@ private fun PlayerControlButton(
     icon: ImageVector,
     contentDescription: String,
     tint: Color,
-    buttonSize: Dp,
     iconSize: Dp,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = Modifier
-            .size(buttonSize)
+            .size(48.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -615,35 +719,85 @@ private fun PlayerControlButton(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PlayPauseButton(
     isPlaying: Boolean,
     isBuffering: Boolean,
     onClick: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .size(64.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.primary)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.size(76.dp),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        tonalElevation = 2.dp,
+        shadowElevation = 8.dp,
     ) {
-        if (isBuffering && !isPlaying) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(26.dp),
-                color = MaterialTheme.colorScheme.onPrimary,
-                strokeWidth = 2.dp,
-            )
-        } else {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isBuffering && !isPlaying) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(30.dp),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    strokeWidth = 2.5.dp,
+                )
+            } else {
+                Crossfade(targetState = isPlaying, label = "playPauseIcon") { playing ->
+                    Icon(
+                        imageVector = if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = stringResource(
+                            if (playing) R.string.pause else R.string.play,
+                        ),
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(36.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun QueueAction(
+    queueSize: Int,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 1.dp,
+        modifier = Modifier.heightIn(min = 48.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Icon(
-                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                contentDescription = stringResource(
-                    if (isPlaying) R.string.pause else R.string.play,
-                ),
-                tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(32.dp),
+                imageVector = Icons.Default.QueueMusic,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
             )
+            Text(
+                text = stringResource(R.string.queue_title),
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+            )
+            if (queueSize > 0) {
+                Text(
+                    text = queueSize.toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -923,5 +1077,3 @@ private fun InfoRow(label: String, value: String) {
         )
     }
 }
-
-private const val WAVE_BAR_COUNT = 26
