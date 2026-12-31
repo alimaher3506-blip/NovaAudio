@@ -4,7 +4,7 @@
     <string name="library_title">Nova Audio</string>
     <string name="library_subtitle">Your local library</string>
     <string name="library_track_count">%1$d tracks on this device</string>
-    <string name="permission_title">Let Nova Audio see your music</string>
+    <string name="permission_title">Let Nova Audio see your audio files</string>
     <string name="permission_body">Grant access to audio on this device to build your library. Nothing leaves your phone.</string>
     <string name="permission_grant">Allow access</string>
     <string name="open_settings">Open app settings</string>
@@ -15,7 +15,7 @@
     <string name="refresh">Refresh</string>
     <string name="nothing_playing">Nothing playing</string>
     <string name="unknown_artist">Unknown artist</string>
-    <string name="now_playing_source">Nova Audio · Local library</string>
+    <string name="now_playing_source">Nova Audio · ملف صوتي</string>
     <string name="collapse_player">Collapse player</string>
     <string name="more_options">More options</string>
     <string name="playback_speed">Playback speed</string>
