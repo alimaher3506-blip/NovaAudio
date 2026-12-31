@@ -4,7 +4,7 @@
     <string name="library_title">Nova Audio</string>
     <string name="library_subtitle">Your local library</string>
     <string name="library_track_count">%1$d tracks on this device</string>
-    <string name="permission_title">Let Nova Audio see your music</string>
+    <string name="permission_title">Let Nova Audio read your audio files</string>
     <string name="permission_body">Grant access to audio on this device to build your library. Nothing leaves your phone.</string>
     <string name="permission_grant">Allow access</string>
     <string name="open_settings">Open app settings</string>

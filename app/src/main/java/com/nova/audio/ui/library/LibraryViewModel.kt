@@ -14,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import com.nova.audio.data.AudioFile
 import com.nova.audio.data.AudioRepository
 import com.nova.audio.data.UserPreferencesRepository
+import com.nova.audio.ui.theme.DEFAULT_THEME_GRADIENT_ID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -88,6 +89,36 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         initialValue = emptyList(),
     )
 
+    val playlistTracks: StateFlow<Map<String, Set<Long>>> = preferences.playlistTracks.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyMap(),
+    )
+
+    val themeGradientId: StateFlow<String> = preferences.themeGradientId.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = DEFAULT_THEME_GRADIENT_ID,
+    )
+
+    val libraryTabOrder: StateFlow<List<String>> = preferences.libraryTabOrder.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    val hiddenLibraryTabs: StateFlow<Set<String>> = preferences.hiddenLibraryTabs.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptySet(),
+    )
+
+    val selectedLibraryTab: StateFlow<String> = preferences.selectedLibraryTab.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = "",
+    )
+
     private var hasLoadedOnce = false
 
     fun loadLibrary(force: Boolean = false) {
@@ -146,6 +177,22 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
 
     fun addTracksToPlaylist(name: String, trackIds: Set<Long>) {
         viewModelScope.launch { preferences.addTracksToPlaylist(name, trackIds) }
+    }
+
+    fun selectThemeGradient(id: String) {
+        viewModelScope.launch { preferences.setThemeGradientId(id) }
+    }
+
+    fun setTabVisible(tabId: String, visible: Boolean) {
+        viewModelScope.launch { preferences.setTabVisible(tabId, visible) }
+    }
+
+    fun setLibraryTabOrder(tabIds: List<String>) {
+        viewModelScope.launch { preferences.setLibraryTabOrder(tabIds) }
+    }
+
+    fun selectLibraryTab(tabId: String) {
+        viewModelScope.launch { preferences.setSelectedLibraryTab(tabId) }
     }
 
     suspend fun deleteTracks(ids: Set<Long>, approved: Boolean = false): DeleteResult =

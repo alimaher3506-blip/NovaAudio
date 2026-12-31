@@ -10,6 +10,9 @@ data class AudioFile(
     val album: String,
     val durationMs: Long,
     val uri: Uri,
+    val sizeBytes: Long = 0L,
+    val dateAddedSeconds: Long = 0L,
+    val folderPath: String = "",
 ) {
     val formattedDuration: String
         get() {
@@ -21,4 +24,8 @@ data class AudioFile(
                 totalSeconds % 60,
             )
         }
+
+    /** Last segment of [folderPath], used as the folder grouping label. */
+    val folderName: String
+        get() = folderPath.trimEnd('/').substringAfterLast('/').ifBlank { folderPath.trimEnd('/') }
 }

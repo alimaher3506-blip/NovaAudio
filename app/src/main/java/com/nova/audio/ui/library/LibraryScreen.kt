@@ -25,16 +25,18 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -49,10 +51,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -63,16 +67,23 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -84,7 +95,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -103,23 +113,38 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -130,6 +155,9 @@ import com.nova.audio.data.AudioFile
 import com.nova.audio.playback.PlaybackState
 import com.nova.audio.ui.player.MiniPlayer
 import com.nova.audio.ui.player.PlaybackActions
+import com.nova.audio.ui.theme.NovaBackground
+import com.nova.audio.ui.theme.NovaThemeGradients
+import com.nova.audio.ui.theme.novaContentGradientBrush
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -137,6 +165,70 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.InputStream
+
+private val HeaderPillColor = Color(0x3D000000)
+private val TabCapsuleColor = Color(0x33000000)
+private val ActiveTabPillColor = Color(0xF2FFFFFF)
+private val ActiveTabTextColor = Color(0xFF181A1F)
+private val InactiveTabTextColor = Color(0xEBFFFFFF)
+private val MenuContainerColor = Color(0xF51A1B20)
+private val MultiSelectBarColor = Color(0xF5121316)
+private val PrimaryTextColor = Color(0xFAFFFFFF)
+private val SecondaryTextColor = Color(0xD9FFFFFF)
+private val ItemSurfaceColor = Color(0x33101216)
+private val ItemCurrentSurfaceColor = Color(0x4D101216)
+private val ItemBorderColor = Color(0x1FFFFFFF)
+
+private const val UNKNOWN_FOLDER = "مجلدات أخرى"
+
+/** Compact pill sections of the library. The order and visibility are user owned. */
+private enum class LibrarySection(val id: String, val label: String) {
+    All("all", "الكل"),
+    Favorites("favorites", "المفضلة"),
+    Playlists("playlists", "قوائم التشغيل"),
+    Groups("groups", "المجموعات"),
+    Folders("folders", "المجلدات"),
+    ;
+
+    val isGrouped: Boolean
+        get() = this == Playlists || this == Groups || this == Folders
+
+    companion object {
+        val defaultOrder: List<LibrarySection> = listOf(All, Favorites, Playlists, Groups, Folders)
+
+        fun byId(id: String?): LibrarySection = defaultOrder.firstOrNull { it.id == id } ?: All
+
+        fun resolveOrder(storedOrder: List<String>, hiddenIds: Set<String>): List<LibrarySection> {
+            val known = storedOrder.mapNotNull { stored -> defaultOrder.firstOrNull { it.id == stored } }
+            val ordered = (known + defaultOrder.filterNot { it in known }).distinct()
+            val visible = ordered.filterNot { it != All && it.id in hiddenIds }
+            return visible.ifEmpty { listOf(All) }
+        }
+    }
+}
+
+/** Sort orders offered by the header sort menu. */
+private enum class LibrarySortOption(val id: String, val label: String) {
+    Name("name", "الاسم"),
+    Duration("duration", "المدة"),
+    DateAdded("date_added", "تاريخ الإضافة"),
+    Size("size", "الحجم"),
+    ;
+
+    companion object {
+        val all: List<LibrarySortOption> = listOf(Name, Duration, DateAdded, Size)
+
+        fun byId(id: String?): LibrarySortOption = all.firstOrNull { it.id == id } ?: Name
+    }
+}
+
+private data class LibraryGroupEntry(
+    val key: String,
+    val title: String,
+    val subtitle: String,
+    val count: Int,
+    val icon: ImageVector,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -155,6 +247,11 @@ fun LibraryScreen(
     val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
     val selectedIds by libraryViewModel.selectedTrackIds.collectAsStateWithLifecycle()
     val playlists by libraryViewModel.playlists.collectAsStateWithLifecycle()
+    val playlistTracks by libraryViewModel.playlistTracks.collectAsStateWithLifecycle()
+    val themeGradientId by libraryViewModel.themeGradientId.collectAsStateWithLifecycle()
+    val storedTabOrder by libraryViewModel.libraryTabOrder.collectAsStateWithLifecycle()
+    val hiddenTabIds by libraryViewModel.hiddenLibraryTabs.collectAsStateWithLifecycle()
+    val storedSelectedTab by libraryViewModel.selectedLibraryTab.collectAsStateWithLifecycle()
 
     var hasPermission by remember { mutableStateOf(context.hasAudioAccess()) }
     var permissionDenied by remember { mutableStateOf(false) }
@@ -166,23 +263,110 @@ fun LibraryScreen(
     var pendingDeletedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var pendingRename by remember { mutableStateOf<Pair<AudioFile, String>?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    var sortOptionId by rememberSaveable { mutableStateOf(LibrarySortOption.Name.id) }
+    var selectedSectionId by rememberSaveable { mutableStateOf("") }
+    var openedGroup by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val sortOption = LibrarySortOption.byId(sortOptionId)
+    val allSections = LibrarySection.resolveOrder(storedTabOrder, emptySet())
+    val visibleSections = LibrarySection.resolveOrder(storedTabOrder, hiddenTabIds)
+    val activeSection = LibrarySection.byId(selectedSectionId.ifBlank { storedSelectedTab })
+        .takeIf { it in visibleSections }
+        ?: visibleSections.first()
 
     val readyTracks = (uiState as? LibraryUiState.Ready)?.tracks.orEmpty()
+    val favoriteTracks = readyTracks.filter { it.id in playback.favoriteIds }
+    val sectionTracks = when (activeSection) {
+        LibrarySection.All -> readyTracks
+        LibrarySection.Favorites -> favoriteTracks
+        LibrarySection.Playlists -> openedGroup?.let { name ->
+            readyTracks.filter { it.id in playlistTracks[name.lowercase()].orEmpty() }
+        }.orEmpty()
+
+        LibrarySection.Groups -> openedGroup?.let { artist ->
+            readyTracks.filter { it.artist == artist }
+        }.orEmpty()
+
+        LibrarySection.Folders -> openedGroup?.let { folder ->
+            readyTracks.filter { it.folderLabel() == folder }
+        }.orEmpty()
+    }
     val searchTerm = searchQuery.trim()
-    val isSearching = searchTerm.isNotEmpty()
-    val visibleTracks = remember(readyTracks, searchTerm) {
-        if (searchTerm.isEmpty()) readyTracks else readyTracks.filter { it.matchesSearch(searchTerm) }
+    val visibleTracks = (if (searchTerm.isEmpty()) {
+        sectionTracks
+    } else {
+        sectionTracks.filter { it.matchesSearch(searchTerm) }
+    }).sortedFor(sortOption)
+
+    val groups = when (activeSection) {
+        LibrarySection.Playlists -> playlists.map { name ->
+            LibraryGroupEntry(
+                key = name,
+                title = name,
+                subtitle = "قائمة تشغيل",
+                count = playlistTracks[name.lowercase()].orEmpty().size,
+                icon = Icons.Default.PlaylistPlay,
+            )
+        }
+
+        LibrarySection.Groups -> readyTracks.groupBy { it.artist }
+            .map { (artist, tracks) ->
+                LibraryGroupEntry(
+                    key = artist,
+                    title = artist,
+                    subtitle = "فنان",
+                    count = tracks.size,
+                    icon = Icons.Default.Person,
+                )
+            }
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+
+        LibrarySection.Folders -> readyTracks.groupBy { it.folderLabel() }
+            .map { (folder, tracks) ->
+                LibraryGroupEntry(
+                    key = folder,
+                    title = folder,
+                    subtitle = "مجلد",
+                    count = tracks.size,
+                    icon = Icons.Default.Folder,
+                )
+            }
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+
+        else -> emptyList()
     }
-    val selectionPool = if (isSearching) visibleTracks else readyTracks
-    val selectedTracks = remember(readyTracks, selectedIds) {
-        readyTracks.filter { it.id in selectedIds }
-    }
+
+    val selectedTracks = readyTracks.filter { it.id in selectedIds }
     val isSelectionMode = selectedIds.isNotEmpty()
-    val allSelected = selectionPool.isNotEmpty() && selectionPool.all { it.id in selectedIds }
+    val allSelected = visibleTracks.isNotEmpty() && visibleTracks.all { it.id in selectedIds }
+    val allSelectedFavorite = selectedIds.isNotEmpty() && selectedIds.all { it in playback.favoriteIds }
     val miniPlayerVisible = playback.currentTrack != null
 
     val showMessage: (String) -> Unit = { message ->
         scope.launch { snackbarHostState.showSnackbar(message) }
+    }
+
+    val selectSection: (LibrarySection) -> Unit = { section ->
+        openedGroup = null
+        selectedSectionId = section.id
+        libraryViewModel.selectLibraryTab(section.id)
+    }
+
+    val toggleSectionVisibility: (LibrarySection) -> Unit = { section ->
+        if (section != LibrarySection.All) {
+            libraryViewModel.setTabVisible(section.id, section.id in hiddenTabIds)
+        }
+    }
+
+    val moveSectionUp: (LibrarySection) -> Unit = { section ->
+        val order = allSections.map { it.id }.toMutableList()
+        val index = order.indexOf(section.id)
+        if (index > 0) {
+            order[index] = order[index - 1]
+            order[index - 1] = section.id
+            libraryViewModel.setLibraryTabOrder(order)
+        }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -205,6 +389,10 @@ fun LibraryScreen(
         libraryViewModel.clearSelection()
     }
 
+    BackHandler(enabled = !isSelectionMode && openedGroup != null) {
+        openedGroup = null
+    }
+
     val finishCompletedDelete: (Set<Long>, Set<Long>) -> Unit = { deleted, failed ->
         if (deleted.isNotEmpty()) {
             libraryViewModel.removeTracksFromLibrary(deleted)
@@ -214,7 +402,7 @@ fun LibraryScreen(
             showMessage("تم الحذف بنجاح")
         }
         if (failed.isNotEmpty()) {
-            showMessage("تعذر حذف بعض الملفات")
+            showMessage("تعذر حذف بعض العناصر")
         }
     }
 
@@ -313,8 +501,13 @@ fun LibraryScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(NovaBackground),
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(novaContentGradientBrush(themeGradientId)),
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -329,22 +522,51 @@ fun LibraryScreen(
                         if (allSelected) {
                             libraryViewModel.clearSelection()
                         } else {
-                            libraryViewModel.selectAll(selectionPool)
+                            libraryViewModel.selectAll(visibleTracks)
                         }
                     },
                     onClose = { libraryViewModel.clearSelection() },
                 )
             } else {
-                LibraryHeader(
-                    trackCount = (uiState as? LibraryUiState.Ready)?.tracks?.size,
+                LibraryHeaderPill(
+                    sortOption = sortOption,
+                    onSortSelected = { sortOptionId = it.id },
+                    themeGradientId = themeGradientId,
+                    onThemeSelected = libraryViewModel::selectThemeGradient,
+                    allSections = allSections,
+                    hiddenSectionIds = hiddenTabIds,
+                    onToggleSection = toggleSectionVisibility,
+                    onMoveSectionUp = moveSectionUp,
                     refreshEnabled = hasPermission,
                     onRefresh = { libraryViewModel.loadLibrary(force = true) },
+                    searchExpanded = searchExpanded,
+                    onSearchClick = {
+                        searchExpanded = !searchExpanded
+                        if (!searchExpanded) searchQuery = ""
+                    },
                 )
-                if (hasPermission && readyTracks.isNotEmpty()) {
-                    LibrarySearchField(
+                Spacer(Modifier.height(6.dp))
+                LibrarySectionStrip(
+                    sections = visibleSections,
+                    selected = activeSection,
+                    onSelect = selectSection,
+                )
+                if (searchExpanded) {
+                    Spacer(Modifier.height(6.dp))
+                    LibrarySearchPill(
                         query = searchQuery,
                         onQueryChange = { searchQuery = it },
-                        resultCount = visibleTracks.size,
+                        onClose = {
+                            searchQuery = ""
+                            searchExpanded = false
+                        },
+                    )
+                }
+                if (activeSection.isGrouped && openedGroup != null) {
+                    Spacer(Modifier.height(6.dp))
+                    LibraryGroupBreadcrumb(
+                        title = openedGroup.orEmpty(),
+                        onBack = { openedGroup = null },
                     )
                 }
             }
@@ -380,11 +602,44 @@ fun LibraryScreen(
                                 onAction = { libraryViewModel.loadLibrary(force = true) },
                             )
 
+                            activeSection.isGrouped && openedGroup == null -> if (groups.isEmpty()) {
+                                MessageState(
+                                    title = "لا توجد عناصر",
+                                    body = "لم نجد أي عنصر في هذا القسم بعد.",
+                                    actionLabel = stringResource(R.string.refresh),
+                                    onAction = { libraryViewModel.loadLibrary(force = true) },
+                                )
+                            } else {
+                                LibraryGroupList(
+                                    groups = groups,
+                                    bottomPadding = when {
+                                        isSelectionMode -> 84.dp
+                                        miniPlayerVisible -> 92.dp
+                                        else -> 20.dp
+                                    },
+                                    onOpen = { openedGroup = it.key },
+                                )
+                            }
+
                             visibleTracks.isEmpty() -> MessageState(
                                 title = "لا توجد نتائج",
-                                body = "لم نعثر على أغانٍ تطابق \"$searchTerm\".",
-                                actionLabel = "مسح البحث",
-                                onAction = { searchQuery = "" },
+                                body = if (searchTerm.isEmpty()) {
+                                    "لا توجد عناصر في هذا القسم."
+                                } else {
+                                    "لم نعثر على نتائج تطابق \"$searchTerm\"."
+                                },
+                                actionLabel = if (searchTerm.isEmpty()) {
+                                    stringResource(R.string.refresh)
+                                } else {
+                                    "مسح البحث"
+                                },
+                                onAction = {
+                                    if (searchTerm.isEmpty()) {
+                                        libraryViewModel.loadLibrary(force = true)
+                                    } else {
+                                        searchQuery = ""
+                                    }
+                                },
                             )
 
                             else -> TrackList(
@@ -395,9 +650,9 @@ fun LibraryScreen(
                                 isSelectionMode = isSelectionMode,
                                 favoriteIds = playback.favoriteIds,
                                 bottomPadding = when {
-                                    isSelectionMode -> 132.dp
-                                    miniPlayerVisible -> 128.dp
-                                    else -> 24.dp
+                                    isSelectionMode -> 84.dp
+                                    miniPlayerVisible -> 92.dp
+                                    else -> 20.dp
                                 },
                                 onTrackClick = { index, track ->
                                     if (isSelectionMode) {
@@ -419,7 +674,7 @@ fun LibraryScreen(
                                 },
                                 onPlayNext = { track ->
                                     actions.onPlayTracksNext(listOf(track))
-                                    showMessage("سيتم التشغيل بعد الأغنية الحالية")
+                                    showMessage("سيتم التشغيل بعد العنصر الحالي")
                                 },
                                 onToggleFavorite = { track ->
                                     val wasFavorite = track.id in playback.favoriteIds
@@ -455,6 +710,7 @@ fun LibraryScreen(
                 onTogglePlayPause = actions.onTogglePlayPause,
                 onPrevious = actions.onPrevious,
                 onNext = actions.onNext,
+                onToggleFavorite = actions.onToggleFavorite,
                 onOpen = onOpenNowPlaying,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -471,12 +727,13 @@ fun LibraryScreen(
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(
-                    start = 16.dp,
-                    end = 16.dp,
-                    bottom = if (miniPlayerVisible) 112.dp else 14.dp,
+                    start = 24.dp,
+                    end = 24.dp,
+                    bottom = if (miniPlayerVisible) 88.dp else 16.dp,
                 ),
         ) {
             MultiSelectActionBar(
+                allFavorite = allSelectedFavorite,
                 renameEnabled = selectedIds.size == 1,
                 propertiesEnabled = selectedIds.size == 1,
                 onDelete = requestDelete,
@@ -485,19 +742,19 @@ fun LibraryScreen(
                         showMessage("تعذر فتح المشاركة")
                     }
                 },
-                onRename = {
-                    if (selectedIds.size == 1) showRenameDialog = true
-                },
-                onAddFavorite = {
+                onFavorite = {
                     actions.onAddFavorites(selectedIds)
                     libraryViewModel.clearSelection()
                     showMessage("تمت الإضافة إلى المفضلة")
+                },
+                onRename = {
+                    if (selectedIds.size == 1) showRenameDialog = true
                 },
                 onAddToPlaylist = { showPlaylistDialog = true },
                 onPlayNext = {
                     actions.onPlayTracksNext(selectedTracks)
                     libraryViewModel.clearSelection()
-                    showMessage("سيتم التشغيل بعد الأغنية الحالية")
+                    showMessage("سيتم التشغيل بعد العنصر الحالي")
                 },
                 onProperties = {
                     if (selectedIds.size == 1) showPropertiesFor = selectedTracks.firstOrNull()
@@ -512,8 +769,8 @@ fun LibraryScreen(
                 .navigationBarsPadding()
                 .padding(
                     bottom = when {
-                        isSelectionMode -> 112.dp
-                        miniPlayerVisible -> 112.dp
+                        isSelectionMode -> 76.dp
+                        miniPlayerVisible -> 88.dp
                         else -> 12.dp
                     },
                 ),
@@ -661,44 +918,521 @@ private fun SelectionTopBar(
     onToggleSelectAll: () -> Unit,
     onClose: () -> Unit,
 ) {
-    Row(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 12.dp)
+            .height(42.dp),
+        shape = CircleShape,
+        color = HeaderPillColor,
     ) {
-        IconButton(onClick = onClose) {
-            Icon(
-                imageVector = Icons.Default.Close,
-                contentDescription = "إغلاق",
-                tint = MaterialTheme.colorScheme.onBackground,
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 4.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onClose, modifier = Modifier.size(34.dp)) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "إغلاق",
+                    tint = PrimaryTextColor,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
             Text(
                 text = "تم تحديد $selectedCount",
-                style = MaterialTheme.typography.titleMedium,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
+                color = PrimaryTextColor,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
             )
+            TextButton(onClick = onToggleSelectAll) {
+                Text(
+                    text = if (allSelected) "إلغاء التحديد" else "تحديد الكل",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = PrimaryTextColor,
+                )
+            }
         }
-        TextButton(onClick = onToggleSelectAll) {
+    }
+}
+
+/**
+ * Slim floating header: wordmark on the start edge and the search, sort and settings actions on the
+ * end edge. Both menus are opaque so they stay readable over every gradient.
+ */
+@Composable
+private fun LibraryHeaderPill(
+    sortOption: LibrarySortOption,
+    onSortSelected: (LibrarySortOption) -> Unit,
+    themeGradientId: String,
+    onThemeSelected: (String) -> Unit,
+    allSections: List<LibrarySection>,
+    hiddenSectionIds: Set<String>,
+    onToggleSection: (LibrarySection) -> Unit,
+    onMoveSectionUp: (LibrarySection) -> Unit,
+    refreshEnabled: Boolean,
+    onRefresh: () -> Unit,
+    searchExpanded: Boolean,
+    onSearchClick: () -> Unit,
+) {
+    var sortExpanded by remember { mutableStateOf(false) }
+    var settingsExpanded by remember { mutableStateOf(false) }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .height(42.dp),
+        shape = CircleShape,
+        color = HeaderPillColor,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 16.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                text = if (allSelected) "إلغاء التحديد" else "تحديد الكل",
-                color = MaterialTheme.colorScheme.primary,
+                text = stringResource(R.string.library_title),
+                fontSize = 18.sp,
+                lineHeight = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = PrimaryTextColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
+            Spacer(Modifier.weight(1f))
+            HeaderIconButton(
+                icon = Icons.Default.Search,
+                contentDescription = "بحث",
+                onClick = onSearchClick,
+                tint = if (searchExpanded) ActiveTabTextColor else PrimaryTextColor,
+                background = if (searchExpanded) ActiveTabPillColor else Color.Transparent,
+            )
+            Box {
+                HeaderIconButton(
+                    icon = Icons.Default.Sort,
+                    contentDescription = "ترتيب",
+                    onClick = { sortExpanded = true },
+                )
+                DropdownMenu(
+                    expanded = sortExpanded,
+                    onDismissRequest = { sortExpanded = false },
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = MenuContainerColor,
+                ) {
+                    LibrarySortOption.all.forEach { option ->
+                        val selected = option == sortOption
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = option.label,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = PrimaryTextColor,
+                                )
+                            },
+                            leadingIcon = { MenuCheckIcon(selected) },
+                            onClick = {
+                                onSortSelected(option)
+                                sortExpanded = false
+                            },
+                        )
+                    }
+                }
+            }
+            Box {
+                HeaderIconButton(
+                    icon = Icons.Default.Settings,
+                    contentDescription = "الإعدادات",
+                    onClick = { settingsExpanded = true },
+                )
+                DropdownMenu(
+                    expanded = settingsExpanded,
+                    onDismissRequest = { settingsExpanded = false },
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = MenuContainerColor,
+                ) {
+                    MenuSectionLabel("المظهر")
+                    NovaThemeGradients.forEach { gradient ->
+                        val selected = gradient.id == themeGradientId
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = gradient.label,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    color = PrimaryTextColor,
+                                )
+                            },
+                            leadingIcon = {
+                                Spacer(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(Brush.linearGradient(gradient.colors)),
+                                )
+                            },
+                            trailingIcon = { MenuCheckIcon(selected) },
+                            onClick = {
+                                onThemeSelected(gradient.id)
+                                settingsExpanded = false
+                            },
+                        )
+                    }
+                    MenuSectionLabel("أقسام المكتبة")
+                    allSections.forEach { section ->
+                        val visible = section == LibrarySection.All || section.id !in hiddenSectionIds
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = section.label,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = PrimaryTextColor,
+                                )
+                            },
+                            leadingIcon = { MenuCheckIcon(visible) },
+                            trailingIcon = {
+                                if (section != LibrarySection.All) {
+                                    IconButton(
+                                        onClick = { onMoveSectionUp(section) },
+                                        modifier = Modifier.size(28.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.KeyboardArrowUp,
+                                            contentDescription = "تقديم القسم",
+                                            tint = SecondaryTextColor,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            },
+                            onClick = {
+                                if (section != LibrarySection.All) onToggleSection(section)
+                                settingsExpanded = false
+                            },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "تحديث المكتبة",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = PrimaryTextColor,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = null,
+                                tint = SecondaryTextColor,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        enabled = refreshEnabled,
+                        onClick = {
+                            onRefresh()
+                            settingsExpanded = false
+                        },
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
+private fun HeaderIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    tint: Color = PrimaryTextColor,
+    background: Color = Color.Transparent,
+) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(background)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun MenuCheckIcon(visible: Boolean) {
+    Icon(
+        imageVector = Icons.Default.Check,
+        contentDescription = null,
+        tint = if (visible) PrimaryTextColor else Color.Transparent,
+        modifier = Modifier.size(18.dp),
+    )
+}
+
+@Composable
+private fun MenuSectionLabel(text: String) {
+    Text(
+        text = text,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold,
+        color = SecondaryTextColor,
+        modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun LibrarySectionStrip(
+    sections: List<LibrarySection>,
+    selected: LibrarySection,
+    onSelect: (LibrarySection) -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .height(40.dp),
+        shape = CircleShape,
+        color = TabCapsuleColor,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            sections.forEach { section ->
+                val isSelected = section == selected
+                Box(
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clip(CircleShape)
+                        .background(if (isSelected) ActiveTabPillColor else Color.Transparent)
+                        .clickable { onSelect(section) }
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = section.label,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                        color = if (isSelected) ActiveTabTextColor else InactiveTabTextColor,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibrarySearchPill(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onClose: () -> Unit,
+) {
+    val focusManager = LocalFocusManager.current
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .height(38.dp),
+        shape = CircleShape,
+        color = TabCapsuleColor,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 12.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                if (query.isEmpty()) {
+                    Text(
+                        text = "ابحث عن اسم أو فنان أو ألبوم",
+                        fontSize = 13.sp,
+                        color = SecondaryTextColor,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        textAlign = TextAlign.Center,
+                        color = PrimaryTextColor,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    cursorBrush = SolidColor(PrimaryTextColor),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                )
+            }
+            IconButton(onClick = onClose, modifier = Modifier.size(30.dp)) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "إغلاق البحث",
+                    tint = SecondaryTextColor,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryGroupBreadcrumb(
+    title: String,
+    onBack: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .height(34.dp)
+            .clip(CircleShape)
+            .background(TabCapsuleColor)
+            .clickable(onClick = onBack)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Default.Close,
+            contentDescription = "رجوع",
+            tint = SecondaryTextColor,
+            modifier = Modifier.size(14.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = title,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PrimaryTextColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun LibraryGroupList(
+    groups: List<LibraryGroupEntry>,
+    bottomPadding: Dp,
+    onOpen: (LibraryGroupEntry) -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = 10.dp,
+            bottom = bottomPadding,
+        ),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(items = groups, key = { it.key }) { group ->
+            LibraryGroupRow(group = group, onClick = { onOpen(group) })
+        }
+    }
+}
+
+@Composable
+private fun LibraryGroupRow(
+    group: LibraryGroupEntry,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(ItemSurfaceColor)
+            .border(1.dp, ItemBorderColor, RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0x33FFFFFF)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = group.icon,
+                contentDescription = null,
+                tint = PrimaryTextColor,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = group.title,
+                fontSize = 15.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = PrimaryTextColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "${group.subtitle} · ${group.count} عنصر",
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                color = SecondaryTextColor,
+                maxLines = 1,
+            )
+        }
+        Icon(
+            imageVector = Icons.Default.KeyboardArrowLeft,
+            contentDescription = "فتح",
+            tint = SecondaryTextColor,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/** Compact icon-only action bar shown while tracks are selected. */
+@Composable
 private fun MultiSelectActionBar(
+    allFavorite: Boolean,
     renameEnabled: Boolean,
     propertiesEnabled: Boolean,
     onDelete: () -> Unit,
     onShare: () -> Unit,
+    onFavorite: () -> Unit,
     onRename: () -> Unit,
-    onAddFavorite: () -> Unit,
     onAddToPlaylist: () -> Unit,
     onPlayNext: () -> Unit,
     onProperties: () -> Unit,
@@ -706,42 +1440,41 @@ private fun MultiSelectActionBar(
     var moreExpanded by remember { mutableStateOf(false) }
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(32.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        shadowElevation = 12.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        shape = CircleShape,
+        color = MultiSelectBarColor,
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 10.dp),
+                .fillMaxSize()
+                .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
-            ActionItem(
+            BarIconButton(
                 icon = Icons.Default.Delete,
-                label = "حذف",
+                contentDescription = "حذف",
                 enabled = true,
                 onClick = onDelete,
             )
-            ActionItem(
+            BarIconButton(
                 icon = Icons.Default.Share,
-                label = "مشاركة",
+                contentDescription = "مشاركة",
                 enabled = true,
                 onClick = onShare,
             )
-            ActionItem(
-                icon = Icons.Default.Edit,
-                label = "إعادة تسمية",
-                enabled = renameEnabled,
-                onClick = onRename,
+            BarIconButton(
+                icon = if (allFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                contentDescription = "المفضلة",
+                enabled = true,
+                onClick = onFavorite,
             )
             Box {
-                ActionItem(
+                BarIconButton(
                     icon = Icons.Default.MoreVert,
-                    label = "المزيد",
+                    contentDescription = "المزيد",
                     enabled = true,
                     onClick = { moreExpanded = true },
                 )
@@ -749,43 +1482,38 @@ private fun MultiSelectActionBar(
                     expanded = moreExpanded,
                     onDismissRequest = { moreExpanded = false },
                     shape = RoundedCornerShape(18.dp),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    containerColor = MenuContainerColor,
                 ) {
-                    DropdownMenuItem(
-                        text = { Text(text = "إضافة إلى المفضلة") },
-                        leadingIcon = {
-                            Icon(imageVector = Icons.Default.Favorite, contentDescription = null)
-                        },
-                        onClick = {
-                            moreExpanded = false
-                            onAddFavorite()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(text = "إضافة إلى قائمة تشغيل") },
-                        leadingIcon = {
-                            Icon(imageVector = Icons.Default.PlaylistAdd, contentDescription = null)
-                        },
-                        onClick = {
-                            moreExpanded = false
-                            onAddToPlaylist()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(text = "تشغيل التالي") },
-                        leadingIcon = {
-                            Icon(imageVector = Icons.Default.QueueMusic, contentDescription = null)
-                        },
+                    MenuActionItem(
+                        icon = Icons.Default.QueueMusic,
+                        label = "تشغيل التالي",
+                        enabled = true,
                         onClick = {
                             moreExpanded = false
                             onPlayNext()
                         },
                     )
-                    DropdownMenuItem(
-                        text = { Text(text = "خصائص الملف") },
-                        leadingIcon = {
-                            Icon(imageVector = Icons.Default.Info, contentDescription = null)
+                    MenuActionItem(
+                        icon = Icons.Default.Edit,
+                        label = "إعادة تسمية",
+                        enabled = renameEnabled,
+                        onClick = {
+                            moreExpanded = false
+                            onRename()
                         },
+                    )
+                    MenuActionItem(
+                        icon = Icons.Default.PlaylistAdd,
+                        label = "إضافة إلى قائمة تشغيل",
+                        enabled = true,
+                        onClick = {
+                            moreExpanded = false
+                            onAddToPlaylist()
+                        },
+                    )
+                    MenuActionItem(
+                        icon = Icons.Default.Info,
+                        label = "خصائص الملف",
                         enabled = propertiesEnabled,
                         onClick = {
                             moreExpanded = false
@@ -799,37 +1527,127 @@ private fun MultiSelectActionBar(
 }
 
 @Composable
-private fun ActionItem(
+private fun BarIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) PrimaryTextColor else Color(0x66FFFFFF),
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+@Composable
+private fun MenuActionItem(
     icon: ImageVector,
     label: String,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val tint = if (enabled) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+    DropdownMenuItem(
+        text = {
+            Text(
+                text = label,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (enabled) PrimaryTextColor else Color(0x99FFFFFF),
+            )
+        },
+        leadingIcon = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (enabled) SecondaryTextColor else Color(0x66FFFFFF),
+                modifier = Modifier.size(20.dp),
+            )
+        },
+        enabled = enabled,
+        onClick = onClick,
+    )
+}
+
+/**
+ * Popup provider for the per-track overflow menu: the menu opens downward under the three dot
+ * button and only flips above it when the bottom edge (mini player or navigation bar) would clip it.
+ */
+private class TrackMenuPositionProvider(
+    private val anchor: IntRect,
+    private val gapPx: Int,
+    private val edgeMarginPx: Int,
+) : PopupPositionProvider {
+
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val spaceBelow = windowSize.height - anchor.bottom - gapPx - edgeMarginPx
+        val spaceAbove = anchor.top - gapPx - edgeMarginPx
+        val openUpward = popupContentSize.height > spaceBelow && spaceAbove >= popupContentSize.height
+
+        val y = if (openUpward) {
+            (anchor.top - gapPx - popupContentSize.height).coerceAtLeast(edgeMarginPx)
+        } else {
+            (anchor.bottom + gapPx).coerceAtMost(
+                (windowSize.height - edgeMarginPx - popupContentSize.height).coerceAtLeast(edgeMarginPx),
+            )
+        }
+
+        val maxX = (windowSize.width - edgeMarginPx - popupContentSize.width).coerceAtLeast(edgeMarginPx)
+        val x = if (layoutDirection == LayoutDirection.Rtl) {
+            anchor.left.coerceIn(edgeMarginPx, maxX)
+        } else {
+            (anchor.right - popupContentSize.width).coerceIn(edgeMarginPx, maxX)
+        }
+
+        return IntOffset(x, y)
     }
-    Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+}
+
+@Composable
+private fun TrackOverflowMenu(
+    anchorBounds: IntRect,
+    onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val density = LocalDensity.current
+    val positionProvider = remember(anchorBounds, density) {
+        TrackMenuPositionProvider(
+            anchor = anchorBounds,
+            gapPx = with(density) { 4.dp.roundToPx() },
+            edgeMarginPx = with(density) { 12.dp.roundToPx() },
+        )
+    }
+
+    Popup(
+        popupPositionProvider = positionProvider,
+        onDismissRequest = onDismissRequest,
+        properties = PopupProperties(focusable = true),
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = tint,
-            maxLines = 1,
-        )
+        Surface(
+            modifier = Modifier.width(IntrinsicSize.Max),
+            shape = RoundedCornerShape(18.dp),
+            color = MenuContainerColor,
+            shadowElevation = 8.dp,
+        ) {
+            Column(
+                modifier = Modifier.padding(vertical = 4.dp),
+                content = content,
+            )
+        }
     }
 }
 
@@ -904,150 +1722,6 @@ private fun PropertyRow(label: String, value: String) {
 }
 
 @Composable
-private fun LibraryHeader(
-    trackCount: Int?,
-    refreshEnabled: Boolean,
-    onRefresh: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 12.dp, top = 20.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(15.dp))
-                .background(
-                    Brush.linearGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primary,
-                            MaterialTheme.colorScheme.secondary,
-                        ),
-                    ),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Default.MusicNote,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(22.dp),
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.library_title),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = if (trackCount == null) {
-                    stringResource(R.string.library_subtitle)
-                } else {
-                    stringResource(R.string.library_track_count, trackCount)
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        IconButton(
-            onClick = onRefresh,
-            enabled = refreshEnabled,
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-        ) {
-            Icon(
-                imageVector = Icons.Default.Refresh,
-                contentDescription = stringResource(R.string.refresh),
-                tint = if (refreshEnabled) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                },
-            )
-        }
-    }
-}
-
-@Composable
-private fun LibrarySearchField(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    resultCount: Int,
-) {
-    val focusManager = LocalFocusManager.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 6.dp),
-    ) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = {
-                Text(
-                    text = "ابحث عن أغنية أو فنان أو ألبوم",
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { onQueryChange("") }) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "مسح البحث",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(18.dp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-                cursorColor = MaterialTheme.colorScheme.primary,
-            ),
-        )
-        if (query.isNotBlank()) {
-            Text(
-                text = "$resultCount نتيجة",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 16.dp, top = 6.dp),
-            )
-        }
-    }
-}
-
-@Composable
 private fun TrackList(
     tracks: List<AudioFile>,
     currentTrackId: Long?,
@@ -1070,10 +1744,10 @@ private fun TrackList(
         contentPadding = PaddingValues(
             start = 16.dp,
             end = 16.dp,
-            top = 4.dp,
+            top = 10.dp,
             bottom = bottomPadding,
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         itemsIndexed(
             items = tracks,
@@ -1119,6 +1793,7 @@ private fun TrackCard(
     onSelect: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    var menuAnchorBounds by remember { mutableStateOf<IntRect?>(null) }
     val scheme = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(20.dp)
 
@@ -1128,22 +1803,18 @@ private fun TrackCard(
             .clip(shape)
             .background(
                 when {
-                    isSelected -> scheme.primaryContainer.copy(alpha = 0.35f)
-                    isCurrent -> scheme.surfaceContainerHigh
-                    else -> scheme.surface
+                    isSelected -> scheme.primary.copy(alpha = 0.30f)
+                    isCurrent -> ItemCurrentSurfaceColor
+                    else -> ItemSurfaceColor
                 },
             )
             .border(
                 width = 1.dp,
-                color = if (isSelected) {
-                    scheme.primary.copy(alpha = 0.6f)
-                } else {
-                    scheme.outline.copy(alpha = 0.35f)
-                },
+                color = if (isSelected) scheme.primary.copy(alpha = 0.75f) else ItemBorderColor,
                 shape = shape,
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (isSelectionMode) {
@@ -1154,7 +1825,7 @@ private fun TrackCard(
         Box(contentAlignment = Alignment.BottomEnd) {
             TrackArtworkView(
                 track = track,
-                size = 56.dp,
+                size = 52.dp,
                 corner = 14.dp,
                 modifier = if (isCurrent) {
                     Modifier.border(
@@ -1193,7 +1864,7 @@ private fun TrackCard(
                 fontSize = 16.sp,
                 lineHeight = 20.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = if (isCurrent) scheme.primary else scheme.onSurface,
+                color = PrimaryTextColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1202,7 +1873,8 @@ private fun TrackCard(
                 text = track.artist,
                 fontSize = 13.sp,
                 lineHeight = 17.sp,
-                color = scheme.onSurfaceVariant,
+                fontWeight = FontWeight.Medium,
+                color = SecondaryTextColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1212,77 +1884,94 @@ private fun TrackCard(
 
         Text(
             text = track.formattedDuration,
-            style = MaterialTheme.typography.labelMedium,
-            color = if (isCurrent) scheme.primary else scheme.onSurfaceVariant,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = SecondaryTextColor,
         )
 
-        Box {
-            IconButton(onClick = { menuExpanded = true }) {
-                Icon(
-                    imageVector = Icons.Default.MoreVert,
-                    contentDescription = stringResource(R.string.more_options),
-                    tint = scheme.onSurfaceVariant,
-                )
-            }
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-                shape = RoundedCornerShape(18.dp),
-                containerColor = scheme.surfaceContainerHigh,
-            ) {
-                TrackMenuItem(
-                    icon = Icons.Default.PlayArrow,
-                    label = "تشغيل الآن",
-                    onClick = {
-                        menuExpanded = false
-                        onPlayNow()
-                    },
-                )
-                TrackMenuItem(
-                    icon = Icons.Default.QueueMusic,
-                    label = "تشغيل التالي",
-                    onClick = {
-                        menuExpanded = false
-                        onPlayNext()
-                    },
-                )
-                TrackMenuItem(
-                    icon = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    label = if (isFavorite) {
-                        stringResource(R.string.favorite_remove)
-                    } else {
-                        stringResource(R.string.favorite_add)
-                    },
-                    onClick = {
-                        menuExpanded = false
-                        onToggleFavorite()
-                    },
-                )
-                TrackMenuItem(
-                    icon = Icons.Default.Share,
-                    label = "مشاركة",
-                    onClick = {
-                        menuExpanded = false
-                        onShare()
-                    },
-                )
-                TrackMenuItem(
-                    icon = Icons.Default.Info,
-                    label = "خصائص الملف",
-                    onClick = {
-                        menuExpanded = false
-                        onProperties()
-                    },
-                )
-                TrackMenuItem(
-                    icon = Icons.Default.Check,
-                    label = "تحديد",
-                    onClick = {
-                        menuExpanded = false
-                        onSelect()
-                    },
-                )
-            }
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .clickable { menuExpanded = true }
+                .onGloballyPositioned { coordinates ->
+                    val bounds = coordinates.boundsInWindow()
+                    menuAnchorBounds = IntRect(
+                        left = bounds.left.toInt(),
+                        top = bounds.top.toInt(),
+                        right = bounds.right.toInt(),
+                        bottom = bounds.bottom.toInt(),
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Default.MoreVert,
+                contentDescription = stringResource(R.string.more_options),
+                tint = SecondaryTextColor,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+
+    val anchorBounds = menuAnchorBounds
+    if (menuExpanded && anchorBounds != null) {
+        TrackOverflowMenu(
+            anchorBounds = anchorBounds,
+            onDismissRequest = { menuExpanded = false },
+        ) {
+            TrackMenuItem(
+                icon = Icons.Default.PlayArrow,
+                label = "تشغيل الآن",
+                onClick = {
+                    menuExpanded = false
+                    onPlayNow()
+                },
+            )
+            TrackMenuItem(
+                icon = Icons.Default.QueueMusic,
+                label = "تشغيل التالي",
+                onClick = {
+                    menuExpanded = false
+                    onPlayNext()
+                },
+            )
+            TrackMenuItem(
+                icon = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                label = if (isFavorite) {
+                    stringResource(R.string.favorite_remove)
+                } else {
+                    stringResource(R.string.favorite_add)
+                },
+                onClick = {
+                    menuExpanded = false
+                    onToggleFavorite()
+                },
+            )
+            TrackMenuItem(
+                icon = Icons.Default.Share,
+                label = "مشاركة",
+                onClick = {
+                    menuExpanded = false
+                    onShare()
+                },
+            )
+            TrackMenuItem(
+                icon = Icons.Default.Info,
+                label = "خصائص الملف",
+                onClick = {
+                    menuExpanded = false
+                    onProperties()
+                },
+            )
+            TrackMenuItem(
+                icon = Icons.Default.Check,
+                label = "تحديد",
+                onClick = {
+                    menuExpanded = false
+                    onSelect()
+                },
+            )
         }
     }
 }
@@ -1294,8 +1983,22 @@ private fun TrackMenuItem(
     onClick: () -> Unit,
 ) {
     DropdownMenuItem(
-        text = { Text(text = label) },
-        leadingIcon = { Icon(imageVector = icon, contentDescription = null) },
+        text = {
+            Text(
+                text = label,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = PrimaryTextColor,
+            )
+        },
+        leadingIcon = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = SecondaryTextColor,
+                modifier = Modifier.size(20.dp),
+            )
+        },
         onClick = onClick,
     )
 }
@@ -1310,7 +2013,7 @@ private fun SelectionIndicator(isSelected: Boolean) {
                 if (isSelected) {
                     MaterialTheme.colorScheme.primary
                 } else {
-                    MaterialTheme.colorScheme.surfaceVariant
+                    Color(0x4DFFFFFF)
                 },
             ),
         contentAlignment = Alignment.Center,
@@ -1357,9 +2060,9 @@ internal fun TrackArtworkView(
             )
 
             else -> Icon(
-                imageVector = Icons.Default.MusicNote,
+                imageVector = Icons.Default.Album,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
+                tint = PrimaryTextColor,
                 modifier = Modifier.size(size * 0.4f),
             )
         }
@@ -1376,13 +2079,22 @@ private fun placeholderBrush(seed: Long): Brush {
         else -> scheme.surfaceVariant
     }
     val end = if (seed % 2L == 0L) scheme.primaryContainer else scheme.surfaceVariant
-    return Brush.linearGradient(listOf(start.copy(alpha = 0.7f), end))
+    return Brush.linearGradient(listOf(start.copy(alpha = 0.85f), end))
 }
 
 private fun AudioFile.matchesSearch(query: String): Boolean =
     title.contains(query, ignoreCase = true) ||
         artist.contains(query, ignoreCase = true) ||
         album.contains(query, ignoreCase = true)
+
+private fun AudioFile.folderLabel(): String = folderName.ifBlank { UNKNOWN_FOLDER }
+
+private fun List<AudioFile>.sortedFor(option: LibrarySortOption): List<AudioFile> = when (option) {
+    LibrarySortOption.Name -> sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+    LibrarySortOption.Duration -> sortedByDescending { it.durationMs }
+    LibrarySortOption.DateAdded -> sortedByDescending { it.dateAddedSeconds }
+    LibrarySortOption.Size -> sortedByDescending { it.sizeBytes }
+}
 
 internal sealed interface TrackArtworkState {
     data object Missing : TrackArtworkState
@@ -1497,14 +2209,14 @@ private fun PermissionGate(
             text = stringResource(R.string.permission_title),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = PrimaryTextColor,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(10.dp))
         Text(
             text = stringResource(R.string.permission_body),
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = SecondaryTextColor,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(24.dp))
@@ -1547,14 +2259,14 @@ private fun MessageState(
             text = title,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = PrimaryTextColor,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(10.dp))
         Text(
             text = body,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = SecondaryTextColor,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(24.dp))
