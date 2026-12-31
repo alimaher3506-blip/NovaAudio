@@ -3,6 +3,7 @@ package com.nova.audio.data
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -35,6 +36,8 @@ data class NovaUiPreferences(
     val autoPlayNext: Boolean = true,
     val ignoreShortAudio: Boolean = false,
     val defaultSleepTimerMs: Long = 0L,
+    val miniPlayerOffsetDp: Float = 0f,
+    val miniPlayerCollapsed: Boolean = false,
 )
 
 /**
@@ -75,6 +78,8 @@ class UserPreferencesRepository(context: Context) {
             autoPlayNext = preferences[AUTO_PLAY_NEXT] ?: true,
             ignoreShortAudio = preferences[IGNORE_SHORT_AUDIO] ?: false,
             defaultSleepTimerMs = preferences[DEFAULT_SLEEP_TIMER] ?: 0L,
+            miniPlayerOffsetDp = preferences[MINI_PLAYER_OFFSET_DP] ?: 0f,
+            miniPlayerCollapsed = preferences[MINI_PLAYER_COLLAPSED] ?: false,
         )
     }
 
@@ -153,6 +158,18 @@ class UserPreferencesRepository(context: Context) {
         }
     }
 
+    suspend fun setMiniPlayerOffsetDp(offsetDp: Float) = withContext(Dispatchers.IO) {
+        appContext.novaUserDataStore.edit { preferences ->
+            preferences[MINI_PLAYER_OFFSET_DP] = offsetDp.coerceIn(0f, 260f)
+        }
+    }
+
+    suspend fun setMiniPlayerCollapsed(collapsed: Boolean) = withContext(Dispatchers.IO) {
+        appContext.novaUserDataStore.edit { preferences ->
+            preferences[MINI_PLAYER_COLLAPSED] = collapsed
+        }
+    }
+
     private fun playlistTracksKey(name: String) = stringSetPreferencesKey("playlist_tracks_${name.lowercase()}")
 
     private companion object {
@@ -164,6 +181,8 @@ class UserPreferencesRepository(context: Context) {
         val AUTO_PLAY_NEXT = booleanPreferencesKey("auto_play_next")
         val IGNORE_SHORT_AUDIO = booleanPreferencesKey("ignore_short_audio")
         val DEFAULT_SLEEP_TIMER = longPreferencesKey("default_sleep_timer")
+        val MINI_PLAYER_OFFSET_DP = floatPreferencesKey("mini_player_offset_dp")
+        val MINI_PLAYER_COLLAPSED = booleanPreferencesKey("mini_player_collapsed")
         const val PLAYLIST_TRACKS_PREFIX = "playlist_tracks_"
     }
 }

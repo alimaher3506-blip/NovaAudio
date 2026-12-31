@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -559,8 +560,15 @@ fun LibraryScreen(
                 onOpen = onOpenNowPlaying,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .offset(y = (-preferences.miniPlayerOffsetDp).dp)
                     .navigationBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalOffsetDp = preferences.miniPlayerOffsetDp,
+                onVerticalOffsetChange = libraryViewModel::updateMiniPlayerOffset,
+                isCollapsed = preferences.miniPlayerCollapsed,
+                onToggleCollapsed = {
+                    libraryViewModel.setMiniPlayerCollapsed(!preferences.miniPlayerCollapsed)
+                },
             )
         }
 

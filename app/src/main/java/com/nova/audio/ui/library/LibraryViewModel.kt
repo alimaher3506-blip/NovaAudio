@@ -176,6 +176,14 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { userPreferences.setDefaultSleepTimer(durationMs) }
     }
 
+    fun updateMiniPlayerOffset(offsetDp: Float) {
+        viewModelScope.launch { userPreferences.setMiniPlayerOffsetDp(offsetDp) }
+    }
+
+    fun setMiniPlayerCollapsed(collapsed: Boolean) {
+        viewModelScope.launch { userPreferences.setMiniPlayerCollapsed(collapsed) }
+    }
+
     fun removeTracksFromLibrary(ids: Set<Long>) {
         if (ids.isEmpty()) return
         _uiState.update { state ->
