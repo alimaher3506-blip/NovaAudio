@@ -70,6 +70,8 @@ import com.nova.audio.ui.theme.NovaFeaturedThemes
 import com.nova.audio.ui.theme.NovaPillSelected
 import com.nova.audio.ui.theme.NovaPillText
 import com.nova.audio.ui.theme.NovaPlayerChrome
+import com.nova.audio.ui.theme.NovaTextPrimary
+import com.nova.audio.ui.theme.NovaTextSecondary
 import com.nova.audio.ui.theme.NovaTheme
 import com.nova.audio.ui.theme.novaTheme
 import com.nova.audio.ui.theme.novaThemeBrush
@@ -282,12 +284,12 @@ private fun SettingsTopBar(onBack: () -> Unit) {
                 text = "الإعدادات",
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = NovaTextPrimary,
             )
             Text(
                 text = "المظهر والثيمات، أقسام المكتبة، وإعدادات التشغيل",
                 fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.78f),
+                color = NovaTextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -306,13 +308,13 @@ private fun SectionHeader(title: String, subtitle: String? = null) {
             text = title,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
-            color = Color.White,
+            color = NovaTextPrimary,
         )
         if (subtitle != null) {
             Text(
                 text = subtitle,
                 fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.72f),
+                color = NovaTextSecondary,
             )
         }
     }
@@ -332,7 +334,7 @@ private fun ThemeRow(
             text = title,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White.copy(alpha = 0.85f),
+            color = NovaTextSecondary,
             modifier = Modifier.padding(start = 20.dp, bottom = 6.dp),
         )
         LazyRow(
@@ -459,7 +461,7 @@ private fun TabOrderRow(
                 text = tabLabel(key),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
-                color = Color.White,
+                color = NovaTextPrimary,
                 modifier = Modifier.weight(1f),
             )
             IconButton(onClick = onMoveUp, enabled = canMoveUp) {
@@ -509,12 +511,12 @@ private fun SwitchRow(
                     text = title,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Color.White,
+                    color = NovaTextPrimary,
                 )
                 Text(
                     text = subtitle,
                     fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.7f),
+                    color = NovaTextSecondary,
                 )
             }
             Spacer(Modifier.width(12.dp))
@@ -555,12 +557,12 @@ private fun SleepTimerRow(currentMs: Long, onClick: () -> Unit) {
                     text = "مؤقت النوم الافتراضي",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
-                    color = Color.White,
+                    color = NovaTextPrimary,
                 )
                 Text(
                     text = "يبدأ تلقائيًا مع كل تشغيل جديد",
                     fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.7f),
+                    color = NovaTextSecondary,
                 )
             }
             Text(
@@ -596,12 +598,12 @@ private fun ActionRow(title: String, subtitle: String, onClick: () -> Unit) {
                 text = title,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                color = NovaTextPrimary,
             )
             Text(
                 text = subtitle,
                 fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.7f),
+                color = NovaTextSecondary,
             )
         }
         Icon(

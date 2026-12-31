@@ -53,6 +53,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -69,10 +70,10 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.QueueMusic
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.QueuePlayNext
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -84,7 +85,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -103,8 +103,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -113,6 +116,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -131,6 +135,7 @@ import com.nova.audio.playback.PlaybackState
 import com.nova.audio.ui.player.MiniPlayer
 import com.nova.audio.ui.player.PlaybackActions
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -150,12 +155,17 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import com.nova.audio.data.NovaTabKeys
 import com.nova.audio.ui.theme.LocalNovaTheme
+import com.nova.audio.ui.theme.NovaHeaderPill
+import com.nova.audio.ui.theme.NovaMultiSelectBar
 import com.nova.audio.ui.theme.NovaPillSelected
+import com.nova.audio.ui.theme.NovaPillUnselectedText
 import com.nova.audio.ui.theme.NovaPillText
 import com.nova.audio.ui.theme.NovaPillUnselected
 import com.nova.audio.ui.theme.NovaPlayerChrome
 import com.nova.audio.ui.theme.NovaRowHighlight
 import com.nova.audio.ui.theme.NovaRowSelection
+import com.nova.audio.ui.theme.NovaTextPrimary
+import com.nova.audio.ui.theme.NovaTextSecondary
 import com.nova.audio.ui.theme.NovaTheme
 import com.nova.audio.ui.theme.novaThemeBrush
 
@@ -191,13 +201,26 @@ fun LibraryScreen(
     var pendingDeletedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var pendingRename by remember { mutableStateOf<Pair<AudioFile, String>?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    var sortMode by rememberSaveable { mutableStateOf(NovaSortMode.TITLE) }
 
     var activeTab by rememberSaveable { mutableStateOf(NovaTabKeys.ALL) }
     var openPlaylist by rememberSaveable { mutableStateOf<String?>(null) }
     var openCollection by rememberSaveable { mutableStateOf<String?>(null) }
     var openFolder by rememberSaveable { mutableStateOf<String?>(null) }
 
-    val readyTracks = (uiState as? LibraryUiState.Ready)?.tracks.orEmpty()
+    val libraryTracks = (uiState as? LibraryUiState.Ready)?.tracks.orEmpty()
+    val readyTracks = remember(libraryTracks, sortMode) {
+        when (sortMode) {
+            NovaSortMode.TITLE -> libraryTracks.sortedBy { it.title.lowercase() }
+            NovaSortMode.ARTIST -> libraryTracks.sortedWith(
+                compareBy({ it.artist.lowercase() }, { it.title.lowercase() }),
+            )
+
+            NovaSortMode.DURATION -> libraryTracks.sortedBy { it.durationMs }
+            NovaSortMode.RECENT -> libraryTracks.sortedByDescending { it.id }
+        }
+    }
     val searchTerm = searchQuery.trim()
     val visibleTracks = remember(readyTracks, searchTerm) {
         if (searchTerm.isEmpty()) readyTracks else readyTracks.filter { it.matchesSearch(searchTerm) }
@@ -419,25 +442,37 @@ fun LibraryScreen(
                     onClose = { libraryViewModel.clearSelection() },
                 )
             } else {
-                LibraryHeader(
-                    trackCount = (uiState as? LibraryUiState.Ready)?.tracks?.size,
-                    refreshEnabled = hasPermission,
-                    onRefresh = { libraryViewModel.loadLibrary(force = true) },
+                LibraryTopBar(
+                    sortMode = sortMode,
+                    onSortSelected = { sortMode = it },
+                    onToggleSearch = {
+                        searchExpanded = !searchExpanded
+                        if (!searchExpanded) searchQuery = ""
+                    },
+                    searchActive = searchExpanded,
                     onOpenSettings = onOpenSettings,
                 )
+                AnimatedVisibility(
+                    visible = searchExpanded,
+                    enter = fadeIn(tween(180)),
+                    exit = fadeOut(tween(140)),
+                ) {
+                    LibrarySearchPill(
+                        query = searchQuery,
+                        onQueryChange = { value ->
+                            searchQuery = value
+                            if (value.isNotBlank()) activeTab = NovaTabKeys.ALL
+                        },
+                        resultCount = visibleTracks.size,
+                    )
+                }
                 if (hasPermission && readyTracks.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
                     LibraryTabBar(
                         tabs = visibleTabs,
                         selected = selectedTab,
                         onSelect = { activeTab = it },
                     )
-                    if (selectedTab == NovaTabKeys.ALL || selectedTab == NovaTabKeys.FAVORITES) {
-                        LibrarySearchField(
-                            query = searchQuery,
-                            onQueryChange = { searchQuery = it },
-                            resultCount = visibleTracks.size,
-                        )
-                    }
                 }
             }
 
@@ -465,7 +500,7 @@ fun LibraryScreen(
                         )
 
                         is LibraryUiState.Ready -> LibraryTabContent(
-                            tracks = state.tracks,
+                            tracks = readyTracks,
                             visibleTracks = visibleTracks,
                             searchTerm = searchTerm,
                             selectedTab = selectedTab,
@@ -473,8 +508,9 @@ fun LibraryScreen(
                             selectedIds = selectedIds,
                             isSelectionMode = isSelectionMode,
                             bottomPadding = when {
-                                isSelectionMode -> 132.dp
-                                miniPlayerVisible -> 128.dp
+                                isSelectionMode && miniPlayerVisible -> 152.dp
+                                isSelectionMode -> 80.dp
+                                miniPlayerVisible -> 96.dp
                                 else -> 24.dp
                             },
                             favorites = favorites,
@@ -538,7 +574,7 @@ fun LibraryScreen(
                 .padding(
                     start = 16.dp,
                     end = 16.dp,
-                    bottom = if (miniPlayerVisible) 112.dp else 14.dp,
+                    bottom = if (miniPlayerVisible) 88.dp else 16.dp,
                 ),
         ) {
             MultiSelectActionBar(
@@ -577,8 +613,8 @@ fun LibraryScreen(
                 .navigationBarsPadding()
                 .padding(
                     bottom = when {
-                        isSelectionMode -> 112.dp
-                        miniPlayerVisible -> 112.dp
+                        isSelectionMode -> 76.dp
+                        miniPlayerVisible -> 80.dp
                         else -> 12.dp
                     },
                 ),
@@ -771,42 +807,40 @@ private fun MultiSelectActionBar(
     var moreExpanded by remember { mutableStateOf(false) }
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(32.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 6.dp,
-        shadowElevation = 12.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+        shape = CircleShape,
+        color = NovaMultiSelectBar,
+        shadowElevation = 16.dp,
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 10.dp),
+                .height(48.dp)
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            ActionItem(
+            MultiSelectIcon(
                 icon = Icons.Default.Delete,
-                label = "حذف",
+                contentDescription = "حذف",
                 enabled = true,
                 onClick = onDelete,
             )
-            ActionItem(
+            MultiSelectIcon(
                 icon = Icons.Default.Share,
-                label = "مشاركة",
+                contentDescription = "مشاركة",
                 enabled = true,
                 onClick = onShare,
             )
-            ActionItem(
-                icon = Icons.Default.Edit,
-                label = "إعادة تسمية",
-                enabled = renameEnabled,
-                onClick = onRename,
+            MultiSelectIcon(
+                icon = Icons.Default.Favorite,
+                contentDescription = "إضافة إلى المفضلة",
+                enabled = true,
+                onClick = onAddFavorite,
             )
             Box {
-                ActionItem(
+                MultiSelectIcon(
                     icon = Icons.Default.MoreVert,
-                    label = "المزيد",
+                    contentDescription = "المزيد",
                     enabled = true,
                     onClick = { moreExpanded = true },
                 )
@@ -814,43 +848,36 @@ private fun MultiSelectActionBar(
                     expanded = moreExpanded,
                     onDismissRequest = { moreExpanded = false },
                     shape = RoundedCornerShape(18.dp),
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    containerColor = NovaPlayerChrome,
                 ) {
-                    DropdownMenuItem(
-                        text = { Text(text = "إضافة إلى المفضلة") },
-                        leadingIcon = {
-                            Icon(imageVector = Icons.Default.Favorite, contentDescription = null)
-                        },
-                        onClick = {
-                            moreExpanded = false
-                            onAddFavorite()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(text = "إضافة إلى قائمة تشغيل") },
-                        leadingIcon = {
-                            Icon(imageVector = Icons.Default.PlaylistAdd, contentDescription = null)
-                        },
-                        onClick = {
-                            moreExpanded = false
-                            onAddToPlaylist()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(text = "تشغيل التالي") },
-                        leadingIcon = {
-                            Icon(imageVector = Icons.Default.QueueMusic, contentDescription = null)
-                        },
+                    NovaMenuItem(
+                        icon = Icons.Default.QueuePlayNext,
+                        label = "تشغيل التالي",
                         onClick = {
                             moreExpanded = false
                             onPlayNext()
                         },
                     )
-                    DropdownMenuItem(
-                        text = { Text(text = "خصائص الملف") },
-                        leadingIcon = {
-                            Icon(imageVector = Icons.Default.Info, contentDescription = null)
+                    NovaMenuItem(
+                        icon = Icons.Default.Edit,
+                        label = "إعادة تسمية",
+                        enabled = renameEnabled,
+                        onClick = {
+                            moreExpanded = false
+                            onRename()
                         },
+                    )
+                    NovaMenuItem(
+                        icon = Icons.Default.PlaylistAdd,
+                        label = "إضافة إلى قائمة تشغيل",
+                        onClick = {
+                            moreExpanded = false
+                            onAddToPlaylist()
+                        },
+                    )
+                    NovaMenuItem(
+                        icon = Icons.Default.Info,
+                        label = "خصائص الملف",
                         enabled = propertiesEnabled,
                         onClick = {
                             moreExpanded = false
@@ -864,38 +891,55 @@ private fun MultiSelectActionBar(
 }
 
 @Composable
-private fun ActionItem(
+private fun MultiSelectIcon(
     icon: ImageVector,
-    label: String,
+    contentDescription: String,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val tint = if (enabled) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-    }
-    Column(
+    Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .size(34.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = tint,
-            maxLines = 1,
+            contentDescription = contentDescription,
+            tint = if (enabled) Color.White else Color.White.copy(alpha = 0.35f),
+            modifier = Modifier.size(22.dp),
         )
     }
+}
+
+/** Crisp white menu entry shared by every overflow menu in the library. */
+@Composable
+private fun NovaMenuItem(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = {
+            Text(
+                text = label,
+                fontSize = 14.sp,
+                color = if (enabled) NovaTextPrimary else NovaTextPrimary.copy(alpha = 0.4f),
+            )
+        },
+        leadingIcon = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (enabled) Color.White else Color.White.copy(alpha = 0.4f),
+                modifier = Modifier.size(20.dp),
+            )
+        },
+        enabled = enabled,
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -968,80 +1012,209 @@ private fun PropertyRow(label: String, value: String) {
     }
 }
 
+/** Slim floating header pill: wordmark on the right, white search/sort/settings actions left. */
 @Composable
-private fun LibraryHeader(
-    trackCount: Int?,
-    refreshEnabled: Boolean,
-    onRefresh: () -> Unit,
+private fun LibraryTopBar(
+    sortMode: NovaSortMode,
+    onSortSelected: (NovaSortMode) -> Unit,
+    onToggleSearch: () -> Unit,
+    searchActive: Boolean,
     onOpenSettings: () -> Unit,
 ) {
+    var sortExpanded by remember { mutableStateOf(false) }
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .padding(top = 6.dp)
+                .height(42.dp)
+                .clip(CircleShape)
+                .background(NovaHeaderPill),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Nova Audio",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = NovaTextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 16.dp, end = 8.dp),
+            )
+            HeaderIconButton(
+                icon = Icons.Default.Search,
+                contentDescription = "بحث",
+                active = searchActive,
+                onClick = onToggleSearch,
+            )
+            Box {
+                HeaderIconButton(
+                    icon = Icons.Default.Sort,
+                    contentDescription = "فرز",
+                    active = sortMode != NovaSortMode.TITLE,
+                    onClick = { sortExpanded = true },
+                )
+                DropdownMenu(
+                    expanded = sortExpanded,
+                    onDismissRequest = { sortExpanded = false },
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = NovaPlayerChrome,
+                ) {
+                    NovaSortMode.values().forEach { mode ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = mode.label,
+                                    fontSize = 14.sp,
+                                    color = NovaTextPrimary,
+                                )
+                            },
+                            trailingIcon = {
+                                if (mode == sortMode) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(17.dp),
+                                    )
+                                }
+                            },
+                            onClick = {
+                                sortExpanded = false
+                                onSortSelected(mode)
+                            },
+                        )
+                    }
+                }
+            }
+            HeaderIconButton(
+                icon = Icons.Default.Settings,
+                contentDescription = "الإعدادات",
+                onClick = onOpenSettings,
+            )
+            Spacer(Modifier.width(4.dp))
+        }
+    }
+}
+
+@Composable
+private fun HeaderIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    active: Boolean = false,
+) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(if (active) Color.White.copy(alpha = 0.2f) else Color.Transparent)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = Color.White,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/** Slim centered search pill, revealed only after the search icon in the header is tapped. */
+@Composable
+private fun LibrarySearchPill(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    resultCount: Int,
+) {
+    val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+
+    LaunchedEffect(Unit) {
+        delay(120)
+        runCatching { focusRequester.requestFocus() }
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 8.dp, top = 20.dp, bottom = 4.dp),
+            .padding(horizontal = 12.dp)
+            .padding(top = 8.dp)
+            .height(38.dp)
+            .clip(CircleShape)
+            .background(NovaHeaderPill),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Box(
+        Icon(
+            imageVector = Icons.Default.Search,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.85f),
             modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(15.dp))
-                .background(Color.White.copy(alpha = 0.22f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Default.GraphicEq,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(24.dp),
-            )
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.library_title),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
+                .padding(start = 14.dp)
+                .size(17.dp),
+        )
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focusRequester)
+                .padding(horizontal = 10.dp),
+            singleLine = true,
+            textStyle = TextStyle(
                 color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(3.dp))
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+            ),
+            cursorBrush = SolidColor(Color.White),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+            decorationBox = { innerTextField ->
+                Box(contentAlignment = Alignment.Center) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = "ابحث في ملفاتك الصوتية",
+                            fontSize = 13.sp,
+                            color = Color.White.copy(alpha = 0.6f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    innerTextField()
+                }
+            },
+        )
+        if (query.isNotBlank()) {
             Text(
-                text = if (trackCount == null) {
-                    stringResource(R.string.library_subtitle)
-                } else {
-                    stringResource(R.string.library_track_count, trackCount)
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White.copy(alpha = 0.8f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                text = "$resultCount",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = NovaTextSecondary,
+                modifier = Modifier.padding(end = 12.dp),
             )
         }
-        IconButton(
-            onClick = onRefresh,
-            enabled = refreshEnabled,
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.22f)),
-        ) {
-            Icon(
-                imageVector = Icons.Default.Refresh,
-                contentDescription = stringResource(R.string.refresh),
-                tint = Color.White.copy(alpha = if (refreshEnabled) 1f else 0.4f),
-            )
-        }
-        IconButton(
-            onClick = onOpenSettings,
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.22f)),
-        ) {
-            Icon(
-                imageVector = Icons.Default.Settings,
-                contentDescription = "الإعدادات",
-                tint = Color.White,
-            )
+        if (query.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .padding(end = 8.dp)
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .clickable { onQueryChange("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "مسح البحث",
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
     }
 }
@@ -1056,7 +1229,7 @@ private fun LibraryTabBar(
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(items = tabs, key = { it }) { key ->
@@ -1064,15 +1237,15 @@ private fun LibraryTabBar(
                 Box(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(if (isSelected) NovaPillSelected else NovaPillUnselected)
+                        .background(if (isSelected) NovaPillSelected else Color.Transparent)
                         .clickable { onSelect(key) }
-                        .padding(horizontal = 18.dp, vertical = 9.dp),
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
                 ) {
                     Text(
                         text = libraryTabLabel(key),
-                        fontSize = 14.sp,
+                        fontSize = 13.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) NovaPillText else Color.White,
+                        color = if (isSelected) NovaPillText else NovaPillUnselectedText,
                     )
                 }
             }
@@ -1080,74 +1253,12 @@ private fun LibraryTabBar(
     }
 }
 
-@Composable
-private fun LibrarySearchField(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    resultCount: Int,
-) {
-    val focusManager = LocalFocusManager.current
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 6.dp),
-    ) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = {
-                Text(
-                    text = "ابحث عن ملف صوتي أو فنان أو ألبوم",
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Default.Search,
-                    contentDescription = null,
-                    tint = Color.White.copy(alpha = 0.85f),
-                )
-            },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { onQueryChange("") }) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "مسح البحث",
-                            tint = Color.White.copy(alpha = 0.85f),
-                        )
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(18.dp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = Color.White.copy(alpha = 0.18f),
-                unfocusedContainerColor = Color.White.copy(alpha = 0.14f),
-                focusedBorderColor = Color.White.copy(alpha = 0.7f),
-                unfocusedBorderColor = Color.White.copy(alpha = 0.3f),
-                focusedTextColor = Color.White,
-                unfocusedTextColor = Color.White,
-                cursorColor = Color.White,
-                focusedPlaceholderColor = Color.White.copy(alpha = 0.65f),
-                unfocusedPlaceholderColor = Color.White.copy(alpha = 0.65f),
-            ),
-        )
-        if (query.isNotBlank()) {
-            Text(
-                text = "$resultCount نتيجة",
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.8f),
-                modifier = Modifier.padding(start = 16.dp, top = 6.dp),
-            )
-        }
-    }
+/** Local sort order for the library rows; the choice lives for the current session. */
+private enum class NovaSortMode(val label: String) {
+    TITLE("الاسم"),
+    ARTIST("الفنان"),
+    DURATION("المدة"),
+    RECENT("الأحدث"),
 }
 
 private const val UNKNOWN_ALBUM = "بدون ألبوم"
@@ -1180,7 +1291,7 @@ private fun EmptyTabState(message: String) {
         Text(
             text = message,
             fontSize = 15.sp,
-            color = Color.White.copy(alpha = 0.8f),
+            color = NovaTextSecondary,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 32.dp),
         )
@@ -1211,12 +1322,12 @@ private fun GroupSectionHeader(
                 text = title,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = NovaTextPrimary,
             )
             Text(
                 text = subtitle,
                 fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.7f),
+                color = NovaTextSecondary,
             )
         }
         if (actionLabel != null && onAction != null) {
@@ -1247,7 +1358,7 @@ private fun DrillDownHeader(title: String, onBack: () -> Unit) {
             text = title,
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
-            color = Color.White,
+            color = NovaTextPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1294,14 +1405,14 @@ private fun GroupedListContent(
                             text = group.title,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White,
+                            color = NovaTextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = group.subtitle,
                             fontSize = 13.sp,
-                            color = Color.White.copy(alpha = 0.75f),
+                            color = NovaTextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1544,7 +1655,7 @@ internal fun LibraryThemePreview(theme: NovaTheme, modifier: Modifier = Modifier
             Text(
                 text = theme.name,
                 fontSize = 13.sp,
-                color = Color.White.copy(alpha = 0.8f),
+                color = NovaTextSecondary,
             )
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1690,177 +1801,157 @@ private fun TrackRow(
     onSelect: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val scheme = MaterialTheme.colorScheme
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    when {
-                        isSelected -> NovaRowSelection
-                        isCurrent -> NovaRowHighlight
-                        else -> Color.Transparent
-                    },
-                )
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-                .padding(start = 8.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (isSelectionMode) {
-                SelectionIndicator(isSelected = isSelected)
-                Spacer(Modifier.width(10.dp))
-            }
-
-            Box(contentAlignment = Alignment.BottomEnd) {
-                TrackArtworkView(
-                    track = track,
-                    size = 54.dp,
-                    corner = 16.dp,
-                    modifier = if (isCurrent) {
-                        Modifier.border(
-                            width = 1.5.dp,
-                            color = Color.White.copy(alpha = 0.7f),
-                            shape = RoundedCornerShape(16.dp),
-                        )
-                    } else {
-                        Modifier
-                    },
-                )
-                if (isCurrent) {
-                    Box(
-                        modifier = Modifier
-                            .padding(3.dp)
-                            .size(18.dp)
-                            .clip(CircleShape)
-                            .background(scheme.primary),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            tint = scheme.onPrimary,
-                            modifier = Modifier.size(11.dp),
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track.title,
-                    fontSize = 16.sp,
-                    lineHeight = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (isCurrent) scheme.primary else Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = track.artist,
-                    fontSize = 13.sp,
-                    lineHeight = 17.sp,
-                    color = Color.White.copy(alpha = 0.78f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            Spacer(Modifier.width(8.dp))
-
-            Text(
-                text = track.formattedDuration,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (isCurrent) scheme.primary else Color.White.copy(alpha = 0.7f),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(
+                when {
+                    isSelected -> NovaRowSelection
+                    isCurrent -> NovaRowHighlight
+                    else -> Color.Transparent
+                },
             )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(start = 8.dp, end = 4.dp, top = 9.dp, bottom = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (isSelectionMode) {
+            SelectionIndicator(isSelected = isSelected)
+            Spacer(Modifier.width(10.dp))
+        }
 
-            Box {
-                IconButton(onClick = { menuExpanded = true }) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = stringResource(R.string.more_options),
-                        tint = Color.White.copy(alpha = 0.8f),
-                    )
-                }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                    shape = RoundedCornerShape(18.dp),
-                    containerColor = NovaPlayerChrome,
+        Box(contentAlignment = Alignment.BottomEnd) {
+            TrackArtworkView(
+                track = track,
+                size = 52.dp,
+                corner = 15.dp,
+            )
+            if (isCurrent) {
+                Box(
+                    modifier = Modifier
+                        .padding(2.dp)
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.24f)),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    TrackMenuItem(
-                        icon = Icons.Default.PlayArrow,
-                        label = "تشغيل الآن",
-                        onClick = {
-                            menuExpanded = false
-                            onPlayNow()
-                        },
-                    )
-                    TrackMenuItem(
-                        icon = Icons.Default.QueueMusic,
-                        label = "تشغيل التالي",
-                        onClick = {
-                            menuExpanded = false
-                            onPlayNext()
-                        },
-                    )
-                    TrackMenuItem(
-                        icon = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        label = if (isFavorite) {
-                            stringResource(R.string.favorite_remove)
-                        } else {
-                            stringResource(R.string.favorite_add)
-                        },
-                        onClick = {
-                            menuExpanded = false
-                            onToggleFavorite()
-                        },
-                    )
-                    TrackMenuItem(
-                        icon = Icons.Default.Share,
-                        label = "مشاركة",
-                        onClick = {
-                            menuExpanded = false
-                            onShare()
-                        },
-                    )
-                    TrackMenuItem(
-                        icon = Icons.Default.Info,
-                        label = "خصائص الملف",
-                        onClick = {
-                            menuExpanded = false
-                            onProperties()
-                        },
-                    )
-                    TrackMenuItem(
-                        icon = Icons.Default.Check,
-                        label = "تحديد",
-                        onClick = {
-                            menuExpanded = false
-                            onSelect()
-                        },
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(11.dp),
                     )
                 }
             }
         }
-        ThinDivider()
-    }
-}
 
-@Composable
-private fun TrackMenuItem(
-    icon: ImageVector,
-    label: String,
-    onClick: () -> Unit,
-) {
-    DropdownMenuItem(
-        text = { Text(text = label) },
-        leadingIcon = { Icon(imageVector = icon, contentDescription = null) },
-        onClick = onClick,
-    )
+        Spacer(Modifier.width(12.dp))
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                fontSize = 16.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = NovaTextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = track.artist,
+                fontSize = 13.sp,
+                lineHeight = 17.sp,
+                color = NovaTextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Spacer(Modifier.width(8.dp))
+
+        Text(
+            text = track.formattedDuration,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = NovaTextSecondary,
+        )
+
+        Box {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .clickable { menuExpanded = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = stringResource(R.string.more_options),
+                    tint = Color.White,
+                    modifier = Modifier.size(21.dp),
+                )
+            }
+            // Anchored menu opens downward and only flips up when the row sits near the edge.
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                shape = RoundedCornerShape(18.dp),
+                containerColor = NovaPlayerChrome,
+            ) {
+                NovaMenuItem(
+                    icon = Icons.Default.PlayArrow,
+                    label = "تشغيل الآن",
+                    onClick = {
+                        menuExpanded = false
+                        onPlayNow()
+                    },
+                )
+                NovaMenuItem(
+                    icon = Icons.Default.QueuePlayNext,
+                    label = "تشغيل التالي",
+                    onClick = {
+                        menuExpanded = false
+                        onPlayNext()
+                    },
+                )
+                NovaMenuItem(
+                    icon = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                    label = if (isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
+                    onClick = {
+                        menuExpanded = false
+                        onToggleFavorite()
+                    },
+                )
+                NovaMenuItem(
+                    icon = Icons.Default.Share,
+                    label = "مشاركة",
+                    onClick = {
+                        menuExpanded = false
+                        onShare()
+                    },
+                )
+                NovaMenuItem(
+                    icon = Icons.Default.Info,
+                    label = "خصائص الملف",
+                    onClick = {
+                        menuExpanded = false
+                        onProperties()
+                    },
+                )
+                NovaMenuItem(
+                    icon = Icons.Default.Check,
+                    label = "تحديد",
+                    onClick = {
+                        menuExpanded = false
+                        onSelect()
+                    },
+                )
+            }
+        }
+    }
 }
 
 @Composable
