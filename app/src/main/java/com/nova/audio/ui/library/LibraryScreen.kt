@@ -1804,15 +1804,15 @@ private fun AudioBarsIndicator(
 ) {
     val transition = rememberInfiniteTransition(label = "audio-bars")
     val fastSpec = infiniteRepeatable(
-        animation = tween(durationMillis = if (isPlaying) 380 else 1600, easing = LinearEasing),
+        animation = tween<Float>(durationMillis = if (isPlaying) 380 else 1600, easing = LinearEasing),
         repeatMode = RepeatMode.Reverse,
     )
     val mediumSpec = infiniteRepeatable(
-        animation = tween(durationMillis = if (isPlaying) 520 else 1900, easing = LinearEasing),
+        animation = tween<Float>(durationMillis = if (isPlaying) 520 else 1900, easing = LinearEasing),
         repeatMode = RepeatMode.Reverse,
     )
     val slowSpec = infiniteRepeatable(
-        animation = tween(durationMillis = if (isPlaying) 640 else 2200, easing = LinearEasing),
+        animation = tween<Float>(durationMillis = if (isPlaying) 640 else 2200, easing = LinearEasing),
         repeatMode = RepeatMode.Reverse,
     )
     val first by transition.animateFloat(

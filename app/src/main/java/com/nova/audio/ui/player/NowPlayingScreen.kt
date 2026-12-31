@@ -111,8 +111,6 @@ import java.io.InputStream
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.maxOf
-import kotlin.math.minOf
 import kotlin.math.sin
 
 private enum class PlayerSegment(val label: String) {
