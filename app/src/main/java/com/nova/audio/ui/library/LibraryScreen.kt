@@ -1263,7 +1263,7 @@ private fun GroupedListContent(
 ) {
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(horizontal = 12.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
     ) {
         items(items = groups, key = { it.key }) { group ->
             Column(modifier = Modifier.fillMaxWidth()) {
