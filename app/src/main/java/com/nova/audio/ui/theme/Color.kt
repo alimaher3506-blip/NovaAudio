@@ -25,6 +25,23 @@ val NovaPlayerChrome = Color(0xF51A1B20)
 val NovaPillSelected = Color(0xF2FFFFFF)
 val NovaPillText = Color(0xFF181A1F)
 val NovaPillUnselected = Color(0x26FFFFFF)
+val NovaPillUnselectedText = Color(0xEBFFFFFF)
+
+/** Smoked-glass pill that floats behind the slim library header. */
+val NovaHeaderPill = Color(0x3D000000)
+
+/** Uniform high-legibility typography for every list row across all gradients. */
+val NovaTextPrimary = Color(0xFAFFFFFF)
+val NovaTextSecondary = Color(0xD9FFFFFF)
+
+/** Compact icon-only multi-select dock. */
+val NovaMultiSelectBar = Color(0xF5121316)
+
+/** Stage one of the launch splash: the original Nova orange gradient. */
+val NovaSplashOrangeTop = Color(0xFFFF8C00)
+val NovaSplashOrangeMid = Color(0xFFE65C00)
+val NovaSplashOrangeBottom = Color(0xFFB83D00)
+val NovaSplashIconBackground = Color(0xFFFF6B00)
 
 /** Thin separators that keep borderless library rows readable on any gradient. */
 val NovaRowDivider = Color(0x24FFFFFF)
