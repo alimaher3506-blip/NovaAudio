@@ -82,7 +82,11 @@ class UserPreferencesRepository(context: Context) {
                 }
         }
 
-    /** Track that was playing when the process last stopped, or `-1L` when nothing has played yet. */
+    /**
+     * Snapshot of the track that was playing when the app was last sent to the background or
+     * killed, or `-1L` when nothing has played yet. The library resume card reads only this value,
+     * never the track the player currently has loaded.
+     */
     val lastPlayedTrackId: Flow<Long> = appContext.novaUserDataStore.data.map { preferences ->
         preferences[LAST_PLAYED_TRACK_ID] ?: NO_TRACK
     }
@@ -170,7 +174,10 @@ class UserPreferencesRepository(context: Context) {
         }
     }
 
-    /** Remembers the freshly started track and moves it to the front of the recent history. */
+    /**
+     * Pushes [trackId] to the front of the recent history and makes it the resume candidate at
+     * offset zero, so a brand new file never inherits the previous file's offset.
+     */
     suspend fun recordPlayedTrack(trackId: Long) = withContext(Dispatchers.IO) {
         appContext.novaUserDataStore.edit { preferences ->
             preferences[LAST_PLAYED_TRACK_ID] = trackId
@@ -180,6 +187,17 @@ class UserPreferencesRepository(context: Context) {
                 addAll(decodeTrackIds(preferences[RECENT_TRACK_IDS]).filterNot { it == trackId })
             }.take(MAX_RECENT_TRACKS)
             preferences[RECENT_TRACK_IDS] = recent.joinToString(TRACK_ID_SEPARATOR)
+        }
+    }
+
+    /**
+     * Writes the track and offset together so the resume card never pairs a file with an offset
+     * that belongs to a different one. Called on pause, on screen exit and every few seconds.
+     */
+    suspend fun setResumeSnapshot(trackId: Long, positionMs: Long) = withContext(Dispatchers.IO) {
+        appContext.novaUserDataStore.edit { preferences ->
+            preferences[LAST_PLAYED_TRACK_ID] = trackId
+            preferences[LAST_PLAYED_POSITION_MS] = positionMs.coerceAtLeast(0L)
         }
     }
 

@@ -76,6 +76,7 @@ import com.nova.audio.ui.library.TrackArtworkView
 import com.nova.audio.ui.library.displayArtistLabel
 import com.nova.audio.ui.theme.NovaTextPrimary
 import com.nova.audio.ui.theme.NovaTextSecondary
+import kotlin.math.abs
 
 /** Vibrant ruby red used for every favorited heart in the app. */
 internal val NovaFavoriteRed = Color(0xFFFF3B5C)
@@ -109,6 +110,9 @@ private val QUARTER_HEIGHT = 196.dp
 /** Upward travel that opens the full player. */
 private val SWIPE_UP_THRESHOLD = (-45).dp
 
+/** Horizontal travel that steps to the next or previous file. */
+private val SWIPE_TRACK_THRESHOLD = 56.dp
+
 private val THUMB_SIZE = 14.dp
 
 private const val SKIP_STEP_MS = 10_000L
@@ -118,8 +122,8 @@ private const val SKIP_STEP_MS = 10_000L
  *
  * Artwork and text sit on the right (start in RTL) while the transport cluster sits on the left
  * (end in RTL), ordered right-to-left as favorite, play/pause and next. A single tap expands the
- * quarter player, a double tap toggles playback and an upward swipe opens the full player from
- * either stage.
+ * quarter player, a double tap toggles playback, a swipe to the right advances to the next file,
+ * a swipe to the left returns to the previous one and an upward swipe opens the full player.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -148,6 +152,7 @@ fun MiniPlayer(
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val openThresholdPx = with(density) { SWIPE_UP_THRESHOLD.toPx() }
+    val trackSwipeThresholdPx = with(density) { SWIPE_TRACK_THRESHOLD.toPx() }
 
     val shape = RoundedCornerShape(if (isExpanded) 26.dp else 24.dp)
 
@@ -169,6 +174,24 @@ fun MiniPlayer(
                     onTogglePlayPause()
                 },
             )
+            .pointerInput(onNext, onPrevious, trackSwipeThresholdPx) {
+                var travel = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { travel = 0f },
+                    onDragCancel = { travel = 0f },
+                    onDragEnd = {
+                        if (abs(travel) >= trackSwipeThresholdPx) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            if (travel > 0f) onNext() else onPrevious()
+                        }
+                        travel = 0f
+                    },
+                    onHorizontalDrag = { change, dragAmount ->
+                        change.consume()
+                        travel += dragAmount
+                    },
+                )
+            }
             .pointerInput(onOpen, openThresholdPx) {
                 var travel = 0f
                 detectVerticalDragGestures(
