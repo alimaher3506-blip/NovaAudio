@@ -1,6 +1,5 @@
 package com.nova.audio.ui.player
 
-import android.graphics.Bitmap
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -45,7 +44,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -55,14 +53,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -77,13 +72,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nova.audio.data.AudioFile
 import com.nova.audio.playback.PlaybackState
-import com.nova.audio.ui.library.TrackArtworkCache
-import com.nova.audio.ui.library.TrackArtworkState
 import com.nova.audio.ui.library.TrackArtworkView
 import com.nova.audio.ui.theme.NovaTextPrimary
 import com.nova.audio.ui.theme.NovaTextSecondary
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 private const val AUDIO_FILE_SUBTITLE = "ملف صوتي"
 
@@ -94,15 +85,18 @@ internal val NovaFavoriteRed = Color(0xFFFF3B5C)
 internal val NovaAccentEmerald = Color(0xFF2CE6B8)
 internal val NovaAccentAmber = Color(0xFFF5C451)
 
-/** Deep tint used when the track has no embedded artwork. */
-private val FALLBACK_TINT = Color(0xFF2B1D3F)
-
-/** Obsidian glass base that every mini player surface is blended onto. */
-private val OBSIDIAN_GLASS = Color(0xEB14151A)
+/** Deep obsidian-navy player backdrop: the mini player never borrows the library theme. */
+private val PLAYER_NAVY_TOP = Color(0xFF0B1016)
+private val PLAYER_NAVY_BOTTOM = Color(0xFF121A24)
 
 private val MINI_PLAYER_BORDER = Color(0x28FFFFFF)
 
 private val BEAM_TRACK = Color(0x1FFFFFFF)
+
+/** Signature deep obsidian-navy gradient shared with the full player. */
+private val MiniPlayerBackdrop = Brush.verticalGradient(
+    colors = listOf(PLAYER_NAVY_TOP, PLAYER_NAVY_BOTTOM),
+)
 
 private val BAR_HEIGHT = 76.dp
 private val QUARTER_HEIGHT = 196.dp
@@ -150,7 +144,6 @@ fun MiniPlayer(
     val density = LocalDensity.current
     val openThresholdPx = with(density) { SWIPE_UP_THRESHOLD.toPx() }
 
-    val tint = rememberArtworkTint(track)
     val shape = RoundedCornerShape(if (isExpanded) 26.dp else 24.dp)
 
     Box(
@@ -162,7 +155,7 @@ fun MiniPlayer(
             .height(if (isExpanded) QUARTER_HEIGHT else BAR_HEIGHT)
             .shadow(elevation = 20.dp, shape = shape)
             .clip(shape)
-            .background(miniPlayerBrush(tint))
+            .background(MiniPlayerBackdrop)
             .border(BorderStroke(1.dp, MINI_PLAYER_BORDER), shape)
             .combinedClickable(
                 onClick = { isExpanded = !isExpanded },
@@ -246,9 +239,8 @@ private fun LightBeamProgress(
                     .background(
                         Brush.horizontalGradient(
                             colors = listOf(
-                                Color(0x8CFFFFFF),
-                                Color(0xFFFFFFFF),
-                                Color(0xCCFFFFFF),
+                                NovaAccentEmerald,
+                                NovaAccentAmber,
                             ),
                         ),
                     ),
@@ -520,7 +512,7 @@ private fun FavoriteHeart(
         Icon(
             imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
             contentDescription = null,
-            tint = NovaFavoriteRed,
+            tint = if (isFavorite) NovaFavoriteRed else Color.White,
             modifier = Modifier.size(iconSize),
         )
     }
@@ -567,9 +559,9 @@ private fun RingPlayPause(
         CircularProgressIndicator(
             progress = { progress.coerceIn(0f, 1f) },
             modifier = Modifier.size(46.dp),
-            color = Color.White,
+            color = NovaAccentEmerald,
             strokeWidth = 2.5.dp,
-            trackColor = Color.White.copy(alpha = 0.18f),
+            trackColor = NovaAccentEmerald.copy(alpha = 0.18f),
             strokeCap = StrokeCap.Round,
         )
         Icon(
@@ -591,8 +583,8 @@ private fun PlayPauseButton(
         modifier = Modifier
             .size(60.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.16f))
-            .border(BorderStroke(1.dp, Color(0x33FFFFFF)), CircleShape)
+            .background(Color(0x332CE6B8))
+            .border(BorderStroke(2.dp, NovaAccentEmerald), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -689,75 +681,4 @@ private fun ScrubBar(
             )
         }
     }
-}
-
-/** Dark obsidian glass subtly blended with the artwork dominant color. */
-private fun miniPlayerBrush(tint: Color): Brush {
-    val top = blendObsidian(tint, 0.18f)
-    val bottom = blendObsidian(tint, 0.06f)
-    return Brush.verticalGradient(listOf(top, bottom))
-}
-
-private fun blendObsidian(tint: Color, weight: Float): Color = Color(
-    red = OBSIDIAN_GLASS.red * (1f - weight) + tint.red * weight,
-    green = OBSIDIAN_GLASS.green * (1f - weight) + tint.green * weight,
-    blue = OBSIDIAN_GLASS.blue * (1f - weight) + tint.blue * weight,
-    alpha = OBSIDIAN_GLASS.alpha,
-)
-
-@Composable
-internal fun rememberArtworkTint(track: AudioFile): Color {
-    val context = LocalContext.current.applicationContext
-    val tint by produceState(FALLBACK_TINT, track.id) {
-        value = FALLBACK_TINT
-        val resolved = withContext(Dispatchers.IO) {
-            val artwork = TrackArtworkCache.load(context, track) as? TrackArtworkState.Loaded
-            artwork?.image?.let { image ->
-                runCatching { dominantColorOf(image) }.getOrNull()
-            }
-        }
-        if (resolved != null) value = resolved
-    }
-    return tint
-}
-
-/** Weighted histogram picker: saturated, reasonably bright pixels win over dull ones. */
-private fun dominantColorOf(image: ImageBitmap): Color? {
-    val bitmap: Bitmap = image.asAndroidBitmap()
-    val width = bitmap.width
-    val height = bitmap.height
-    if (width <= 0 || height <= 0) return null
-    val stepX = (width / 24).coerceAtLeast(1)
-    val stepY = (height / 24).coerceAtLeast(1)
-    val buckets = HashMap<Int, FloatArray>(64)
-    var y = 0
-    while (y < height) {
-        var x = 0
-        while (x < width) {
-            val pixel = bitmap.getPixel(x, y)
-            val red = (pixel shr 16) and 0xFF
-            val green = (pixel shr 8) and 0xFF
-            val blue = pixel and 0xFF
-            val max = maxOf(red, green, blue)
-            val min = minOf(red, green, blue)
-            val saturation = if (max == 0) 0f else (max - min) / max.toFloat()
-            val luminance = (0.299f * red + 0.587f * green + 0.114f * blue) / 255f
-            val weight = 0.15f + saturation * (0.35f + luminance * 0.65f)
-            val key = ((red shr 4) shl 8) or ((green shr 4) shl 4) or (blue shr 4)
-            val bucket = buckets.getOrPut(key) { FloatArray(4) }
-            bucket[0] += red * weight
-            bucket[1] += green * weight
-            bucket[2] += blue * weight
-            bucket[3] += weight
-            x += stepX
-        }
-        y += stepY
-    }
-    val best = buckets.values.maxByOrNull { it[3] } ?: return null
-    if (best[3] <= 0f) return null
-    return Color(
-        red = (best[0] / best[3] / 255f).coerceIn(0f, 1f),
-        green = (best[1] / best[3] / 255f).coerceIn(0f, 1f),
-        blue = (best[2] / best[3] / 255f).coerceIn(0f, 1f),
-    )
 }

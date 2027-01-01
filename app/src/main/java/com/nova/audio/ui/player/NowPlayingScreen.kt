@@ -6,12 +6,16 @@ import android.graphics.Paint
 import android.media.RingtoneManager
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -46,11 +50,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Equalizer
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Forward10
@@ -63,11 +69,14 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.QueuePlayNext
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -76,6 +85,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
@@ -123,6 +133,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.media3.common.Player
 import com.nova.audio.R
 import com.nova.audio.data.AudioFile
 import com.nova.audio.data.novaUserDataStore
@@ -131,18 +142,15 @@ import com.nova.audio.ui.library.LibraryViewModel
 import com.nova.audio.ui.library.TrackArtworkCache
 import com.nova.audio.ui.library.TrackArtworkState
 import com.nova.audio.ui.library.shareTracks
-import com.nova.audio.ui.theme.LocalNovaTheme
-import com.nova.audio.ui.theme.NovaPlayerChrome
 import com.nova.audio.ui.theme.NovaTextPrimary
 import com.nova.audio.ui.theme.NovaTextSecondary
-import com.nova.audio.ui.theme.novaThemeBrush
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -154,17 +162,13 @@ fun NowPlayingScreen(
     libraryViewModel: LibraryViewModel = viewModel(),
 ) {
     var playerView by rememberSaveable { mutableStateOf(PlayerView.COVER) }
-    var showSpeedDialog by remember { mutableStateOf(false) }
+    var showSpeedSheet by remember { mutableStateOf(false) }
     var showSleepSheet by remember { mutableStateOf(false) }
     var showInfoDialog by remember { mutableStateOf(false) }
-    var showQueueSheet by remember { mutableStateOf(false) }
     var showOptionsSheet by remember { mutableStateOf(false) }
     var showPlaylistDialog by remember { mutableStateOf(false) }
-    var showEqualizerDialog by remember { mutableStateOf(false) }
     var carMode by rememberSaveable { mutableStateOf(false) }
 
-    var loopStartMs by remember { mutableStateOf<Long?>(null) }
-    var loopEndMs by remember { mutableStateOf<Long?>(null) }
     var sleepAtTrackEnd by remember { mutableStateOf(false) }
     var sleepTrackId by remember { mutableStateOf<Long?>(null) }
 
@@ -173,9 +177,8 @@ fun NowPlayingScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val playlists by libraryViewModel.playlists.collectAsStateWithLifecycle()
 
-    val theme = LocalNovaTheme.current
     val track = state.currentTrack
-    val sheetState = rememberModalBottomSheetState()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val durationMs = if (state.durationMs > 0L) state.durationMs else track?.durationMs ?: 0L
     val isFavorite = track != null && track.id in state.favoriteIds
 
@@ -190,22 +193,18 @@ fun NowPlayingScreen(
         }
     }
 
-    LaunchedEffect(loopStartMs, loopEndMs, state.currentPositionMs, state.isPlaying) {
-        val start = loopStartMs
-        val end = loopEndMs
-        if (start != null && end != null && state.isPlaying && state.currentPositionMs >= end) {
-            actions.onSeek(start)
-        }
-    }
-
-    LaunchedEffect(sleepAtTrackEnd, sleepTrackId, state.currentTrack?.id) {
+    LaunchedEffect(sleepAtTrackEnd, sleepTrackId, track?.id) {
         val armed = sleepTrackId
-        if (sleepAtTrackEnd && armed != null && state.currentTrack?.id != armed) {
+        if (sleepAtTrackEnd && armed != null && track?.id != armed) {
             sleepAtTrackEnd = false
             sleepTrackId = null
             if (state.isPlaying) actions.onTogglePlayPause()
             snackbarHostState.showSnackbar("انتهى المقطع الحالي، تم إيقاف التشغيل")
         }
+    }
+
+    fun showMessage(message: String) {
+        scope.launch { snackbarHostState.showSnackbar(message) }
     }
 
     fun saveBookmark() {
@@ -231,7 +230,7 @@ fun NowPlayingScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                    .background(novaThemeBrush(theme)),
+                    .background(PlayerBackdrop),
             ) {
                 Column(
                     modifier = Modifier
@@ -244,7 +243,6 @@ fun NowPlayingScreen(
                         view = playerView,
                         onSelectView = { playerView = it },
                         onCollapse = onCollapse,
-                        onOpenOptions = { showOptionsSheet = true },
                         onSwipeDown = onCollapse,
                     )
 
@@ -263,13 +261,7 @@ fun NowPlayingScreen(
 
                     Spacer(Modifier.height(16.dp))
 
-                    TrackHeaderRow(
-                        track = track,
-                        isFavorite = isFavorite,
-                        hasBookmark = bookmarkMs != null,
-                        onToggleFavorite = { track?.let { actions.onToggleFavorite(it.id) } },
-                        onBookmark = { saveBookmark() },
-                    )
+                    TrackTitleBlock(track = track)
 
                     Spacer(Modifier.height(14.dp))
 
@@ -281,15 +273,31 @@ fun NowPlayingScreen(
                         onSeek = actions.onSeek,
                     )
 
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(18.dp))
+
+                    PlayerSecondaryRow(
+                        sleepRemainingMs = state.sleepTimerRemainingMs,
+                        sleepAtTrackEnd = sleepAtTrackEnd,
+                        isFavorite = isFavorite,
+                        hasBookmark = bookmarkMs != null,
+                        onOpenSleepTimer = { showSleepSheet = true },
+                        onToggleFavorite = { track?.let { actions.onToggleFavorite(it.id) } },
+                        onBookmark = { saveBookmark() },
+                    )
+
+                    Spacer(Modifier.height(20.dp))
 
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         TransportControls(
                             isPlaying = state.isPlaying,
                             isBuffering = state.isBuffering,
+                            shuffleEnabled = state.shuffleEnabled,
+                            repeatMode = state.repeatMode,
                             positionMs = state.currentPositionMs,
                             durationMs = durationMs,
                             onTogglePlayPause = actions.onTogglePlayPause,
+                            onToggleShuffle = actions.onToggleShuffle,
+                            onCycleRepeat = actions.onCycleRepeat,
                             onPrevious = actions.onPrevious,
                             onNext = actions.onNext,
                             onSeek = actions.onSeek,
@@ -299,64 +307,15 @@ fun NowPlayingScreen(
                     Spacer(Modifier.height(12.dp))
                 }
 
-                QuickActionDock(
+                PlayerIconDock(
                     speedLabel = formatSpeedBadge(state.playbackSpeed),
-                    abBadge = when {
-                        loopStartMs == null -> null
-                        loopEndMs == null -> "A"
-                        else -> "A-B"
-                    },
-                    sleepBadge = when {
-                        state.sleepTimerRemainingMs > 0L -> formatPlaybackTime(state.sleepTimerRemainingMs)
-                        sleepAtTrackEnd -> "النهاية"
-                        else -> null
-                    },
                     carModeActive = carMode,
-                    onToggleAb = {
-                        val position = state.currentPositionMs
-                        val start = loopStartMs
-                        when {
-                            start == null -> {
-                                loopStartMs = position
-                                loopEndMs = null
-                                scope.launch {
-                                    snackbarHostState.showSnackbar(
-                                        "تم تعيين نقطة A عند ${formatPlaybackTime(position)}",
-                                    )
-                                }
-                            }
-
-                            loopEndMs == null -> {
-                                if (position - start >= MIN_LOOP_SPAN_MS) {
-                                    loopEndMs = position
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar(
-                                            "تكرار المقطع من ${formatPlaybackTime(start)} إلى ${formatPlaybackTime(position)}",
-                                        )
-                                    }
-                                } else {
-                                    loopStartMs = position
-                                    scope.launch {
-                                        snackbarHostState.showSnackbar(
-                                            "تم تحديث نقطة A عند ${formatPlaybackTime(position)}",
-                                        )
-                                    }
-                                }
-                            }
-
-                            else -> {
-                                loopStartMs = null
-                                loopEndMs = null
-                                scope.launch { snackbarHostState.showSnackbar("تم إلغاء التكرار") }
-                            }
-                        }
-                    },
-                    onOpenSpeed = { showSpeedDialog = true },
-                    onOpenSleep = { showSleepSheet = true },
+                    onOpenOptions = { showOptionsSheet = true },
+                    onOpenSpeed = { showSpeedSheet = true },
                     onOpenCarMode = { carMode = true },
                     modifier = Modifier
                         .navigationBarsPadding()
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                 )
             }
 
@@ -365,7 +324,7 @@ fun NowPlayingScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(start = 16.dp, end = 16.dp, bottom = 78.dp),
+                    .padding(start = 16.dp, end = 16.dp, bottom = 84.dp),
             )
         }
 
@@ -395,29 +354,34 @@ fun NowPlayingScreen(
         ModalBottomSheet(
             onDismissRequest = { showOptionsSheet = false },
             sheetState = sheetState,
-            containerColor = NovaPlayerChrome,
+            containerColor = PlayerSheetSurface,
+            contentColor = Color.White,
+            scrimColor = Color(0xD9000000),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = { PlayerSheetHandle() },
         ) {
             PlayerOptionsSheet(
-                speedLabel = formatPlaybackSpeed(state.playbackSpeed),
-                sleepLabel = state.sleepTimerRemainingMs.takeIf { it > 0L }?.let(::formatPlaybackTime),
-                onSleepTimer = {
+                collectionLabel = track?.album?.takeIf { it.isNotBlank() }
+                    ?: UNKNOWN_COLLECTION_LABEL,
+                onPlayNext = {
                     showOptionsSheet = false
-                    showSleepSheet = true
+                    track?.let {
+                        actions.onPlayTracksNext(listOf(it))
+                        showMessage("سيتم التشغيل بعد الملف الحالي")
+                    }
                 },
-                onCancel = { showOptionsSheet = false },
-                onPlaybackSpeed = {
+                onAddToQueue = {
                     showOptionsSheet = false
-                    showSpeedDialog = true
-                },
-                onEqualizer = {
-                    showOptionsSheet = false
-                    showEqualizerDialog = true
+                    track?.let {
+                        actions.onPlayTracksNext(listOf(it))
+                        showMessage("تمت الإضافة إلى قائمة الانتظار")
+                    }
                 },
                 onAddToPlaylist = {
                     showOptionsSheet = false
                     showPlaylistDialog = true
                 },
-                onTrackInfo = {
+                onFileInfo = {
                     showOptionsSheet = false
                     showInfoDialog = true
                 },
@@ -425,55 +389,40 @@ fun NowPlayingScreen(
                     showOptionsSheet = false
                     val target = track
                     if (target == null) {
-                        scope.launch { snackbarHostState.showSnackbar("لا يوجد ملف لتطبيق النغمة") }
+                        showMessage("لا يوجد ملف لتطبيق النغمة")
                     } else {
                         val result = applyAsRingtone(context, target)
-                        scope.launch { snackbarHostState.showSnackbar(result) }
+                        showMessage(result)
                     }
                 },
                 onShare = {
                     showOptionsSheet = false
                     val target = track
                     if (target == null || !shareTracks(context, listOf(target))) {
-                        scope.launch { snackbarHostState.showSnackbar("تعذر فتح المشاركة") }
+                        showMessage("تعذر فتح المشاركة")
                     }
                 },
+                onDelete = {
+                    showOptionsSheet = false
+                    track?.let {
+                        actions.onTracksDeleted(setOf(it.id))
+                        showMessage("تم حذف الملف")
+                    }
+                },
+                onCancel = { showOptionsSheet = false },
             )
         }
-    }
-
-    if (showPlaylistDialog) {
-        AddToPlaylistDialog(
-            playlists = playlists,
-            onDismiss = { showPlaylistDialog = false },
-            onAdd = { name ->
-                showPlaylistDialog = false
-                track?.let { libraryViewModel.addTracksToPlaylist(name, setOf(it.id)) }
-                scope.launch { snackbarHostState.showSnackbar("تمت الإضافة إلى قائمة التشغيل") }
-            },
-        )
-    }
-
-    if (showEqualizerDialog) {
-        EqualizerDialog(onDismiss = { showEqualizerDialog = false })
-    }
-
-    if (showSpeedDialog) {
-        PlaybackSpeedDialog(
-            currentSpeed = state.playbackSpeed,
-            onSpeedSelected = {
-                actions.onSetSpeed(it)
-                showSpeedDialog = false
-            },
-            onDismiss = { showSpeedDialog = false },
-        )
     }
 
     if (showSleepSheet) {
         ModalBottomSheet(
             onDismissRequest = { showSleepSheet = false },
             sheetState = sheetState,
-            containerColor = NovaPlayerChrome,
+            containerColor = PlayerGlassSurface,
+            contentColor = Color.White,
+            scrimColor = Color(0xD9000000),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = { PlayerSheetHandle() },
         ) {
             SleepTimerSheetContent(
                 remainingMs = state.sleepTimerRemainingMs,
@@ -489,9 +438,7 @@ fun NowPlayingScreen(
                     sleepTrackId = state.currentTrack?.id
                     actions.onSetSleepTimer(0L)
                     showSleepSheet = false
-                    scope.launch {
-                        snackbarHostState.showSnackbar("سيتوقف التشغيل عند نهاية المقطع الحالي")
-                    }
+                    showMessage("سيتوقف التشغيل عند نهاية المقطع الحالي")
                 },
                 onCancel = { showSleepSheet = false },
             )
@@ -508,21 +455,34 @@ fun NowPlayingScreen(
         )
     }
 
-    if (showQueueSheet) {
+    if (showSpeedSheet) {
         ModalBottomSheet(
-            onDismissRequest = { showQueueSheet = false },
+            onDismissRequest = { showSpeedSheet = false },
             sheetState = sheetState,
-            containerColor = NovaPlayerChrome,
+            containerColor = PlayerGlassSurface,
+            contentColor = Color.White,
+            scrimColor = Color(0xD9000000),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            dragHandle = { PlayerSheetHandle() },
         ) {
-            QueueContent(
-                queue = state.queue,
-                currentIndex = state.currentIndex,
-                onSelect = { index ->
-                    actions.onSelectQueueItem(index)
-                    showQueueSheet = false
-                },
+            PlaybackSpeedSheetContent(
+                currentSpeed = state.playbackSpeed,
+                onSpeedSelected = actions.onSetSpeed,
+                onDismiss = { showSpeedSheet = false },
             )
         }
+    }
+
+    if (showPlaylistDialog) {
+        AddToPlaylistDialog(
+            playlists = playlists,
+            onDismiss = { showPlaylistDialog = false },
+            onAdd = { name ->
+                showPlaylistDialog = false
+                track?.let { libraryViewModel.addTracksToPlaylist(name, setOf(it.id)) }
+                showMessage("تمت الإضافة إلى قائمة التشغيل")
+            },
+        )
     }
 }
 
@@ -536,13 +496,12 @@ private fun bookmarkKey(trackId: Long) = longPreferencesKey("bookmark_position_m
 private fun formatSpeedBadge(speed: Float): String =
     String.format(Locale.getDefault(), "%.1f", speed) + "x"
 
-/** Player header in strict RTL order: collapse chevron right, glass switcher centre, menu left. */
+/** Player header: collapse chevron on the right, frosted glass view switcher dead centre. */
 @Composable
 private fun NowPlayingTopBar(
     view: PlayerView,
     onSelectView: (PlayerView) -> Unit,
     onCollapse: () -> Unit,
-    onOpenOptions: () -> Unit,
     onSwipeDown: () -> Unit,
 ) {
     val dismissThresholdPx = with(LocalDensity.current) { 64.dp.toPx() }
@@ -577,12 +536,7 @@ private fun NowPlayingTopBar(
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 PlayerViewSwitcher(selected = view, onSelect = onSelectView)
             }
-            GlassCircleButton(
-                icon = Icons.Default.MoreVert,
-                contentDescription = stringResource(R.string.more_options),
-                iconSize = 20.dp,
-                onClick = onOpenOptions,
-            )
+            Spacer(Modifier.width(38.dp))
         }
     }
 }
@@ -649,120 +603,155 @@ private fun PlayerViewSwitcher(selected: PlayerView, onSelect: (PlayerView) -> U
     }
 }
 
+/** Exact options sheet shared with the library: cancel, queue actions, facts, ringtone, share, delete. */
 @Composable
 private fun PlayerOptionsSheet(
-    speedLabel: String,
-    sleepLabel: String?,
-    onSleepTimer: () -> Unit,
-    onPlaybackSpeed: () -> Unit,
-    onEqualizer: () -> Unit,
+    collectionLabel: String,
+    onPlayNext: () -> Unit,
+    onAddToQueue: () -> Unit,
     onAddToPlaylist: () -> Unit,
-    onTrackInfo: () -> Unit,
+    onFileInfo: () -> Unit,
     onSetRingtone: () -> Unit,
     onShare: () -> Unit,
+    onDelete: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(bottom = 14.dp),
-    ) {
-        TextButton(
-            onClick = onCancel,
-            modifier = Modifier.padding(start = 12.dp, bottom = 2.dp),
-        ) {
-            Text(
-                text = "إلغاء",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                TextButton(onClick = onCancel) {
+                    Text(
+                        text = "إلغاء",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SheetCancelRed,
+                    )
+                }
+            }
+            PlayerSheetAction(
+                icon = Icons.Default.QueuePlayNext,
+                label = "قائمة تشغيل التالي",
+                onClick = onPlayNext,
             )
+            PlayerSheetAction(
+                icon = Icons.Default.PlaylistAdd,
+                label = "إضافة إلى قائمة انتظار التشغيل",
+                onClick = onAddToQueue,
+            )
+            PlayerSheetAction(
+                icon = Icons.Default.PlaylistAdd,
+                label = "إضافة إلى قائمة التشغيل",
+                onClick = onAddToPlaylist,
+            )
+            PlayerSheetCollection(label = collectionLabel)
+            PlayerSheetAction(
+                icon = Icons.Default.Info,
+                label = "معلومات الملف",
+                onClick = onFileInfo,
+            )
+            PlayerSheetAction(
+                icon = Icons.Default.Notifications,
+                label = "تعيين كنغمة رنين",
+                onClick = onSetRingtone,
+            )
+            PlayerSheetAction(
+                icon = Icons.Default.Share,
+                label = "مشاركة الملف",
+                onClick = onShare,
+            )
+            PlayerSheetAction(
+                icon = Icons.Default.Delete,
+                label = "حذف",
+                onClick = onDelete,
+            )
+            Spacer(Modifier.height(SHEET_THUMB_REACH))
+            Spacer(Modifier.navigationBarsPadding())
         }
-        PlayerOptionRow(
-            icon = Icons.Default.Timer,
-            label = "مؤقت النوم",
-            value = sleepLabel,
-            onClick = onSleepTimer,
-        )
-        PlayerOptionRow(
-            icon = Icons.Default.Speed,
-            label = "السرعة",
-            value = speedLabel,
-            onClick = onPlaybackSpeed,
-        )
-        PlayerOptionRow(
-            icon = Icons.Default.Equalizer,
-            label = "المعادل",
-            value = null,
-            onClick = onEqualizer,
-        )
-        PlayerOptionRow(
-            icon = Icons.Default.PlaylistAdd,
-            label = "إضافة إلى قائمة التشغيل",
-            value = null,
-            onClick = onAddToPlaylist,
-        )
-        PlayerOptionRow(
-            icon = Icons.Default.Info,
-            label = "معلومات الملف",
-            value = null,
-            onClick = onTrackInfo,
-        )
-        PlayerOptionRow(
-            icon = Icons.Default.Notifications,
-            label = "تعيين كنغمة رنين",
-            value = null,
-            onClick = onSetRingtone,
-        )
-        PlayerOptionRow(
-            icon = Icons.Default.Share,
-            label = "مشاركة الملف",
-            value = null,
-            onClick = onShare,
-        )
     }
 }
 
 @Composable
-private fun PlayerOptionRow(
+private fun PlayerSheetAction(
     icon: ImageVector,
     label: String,
-    value: String?,
     onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 13.dp),
+            .padding(horizontal = 22.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = Color.White,
-            modifier = Modifier.size(21.dp),
+            modifier = Modifier.size(22.dp),
         )
         Spacer(Modifier.width(16.dp))
         Text(
             text = label,
-            fontSize = 15.sp,
+            fontSize = 16.sp,
             fontWeight = FontWeight.Medium,
-            color = NovaTextPrimary,
-            modifier = Modifier.weight(1f),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
-        if (value != null) {
-            Text(
-                text = value,
-                fontSize = 12.sp,
-                color = NovaTextSecondary,
-            )
-        }
     }
 }
 
-/** Sleep timer sheet: free-form minutes plus a one-tap end-of-track stop. */
+/** Read-only collection fact rendered in the same rhythm as the tappable rows. */
+@Composable
+private fun PlayerSheetCollection(label: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 22.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Default.Album,
+            contentDescription = null,
+            tint = Color(0xB3FFFFFF),
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(16.dp))
+        Text(
+            text = "المجموعة: $label",
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+            color = Color(0xB3FFFFFF),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun PlayerSheetHandle() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(38.dp)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(Color(0x59FFFFFF)),
+        )
+    }
+}
+
+/** Sleep timer sheet: preset chips, a free-form slider and a one-tap end-of-track stop. */
 @Composable
 private fun SleepTimerSheetContent(
     remainingMs: Long,
@@ -786,7 +775,7 @@ private fun SleepTimerSheetContent(
             text = "مؤقت النوم",
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
-            color = NovaTextPrimary,
+            color = Color.White,
         )
         Spacer(Modifier.height(6.dp))
         Text(
@@ -799,13 +788,47 @@ private fun SleepTimerSheetContent(
             fontSize = 13.sp,
             color = NovaTextSecondary,
         )
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SLEEP_PRESET_MINUTES.forEach { preset ->
+                val selected = minutes.roundToInt() == preset
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) Color(0x33F5C451) else Color(0x1AFFFFFF),
+                        )
+                        .border(
+                            BorderStroke(
+                                1.dp,
+                                if (selected) NovaAccentAmber else Color(0x24FFFFFF),
+                            ),
+                            CircleShape,
+                        )
+                        .clickable { minutes = preset.toFloat() }
+                        .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "$preset د",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (selected) NovaAccentAmber else Color(0xE6FFFFFF),
+                    )
+                }
+            }
+        }
         Spacer(Modifier.height(8.dp))
         Slider(
             value = minutes,
             onValueChange = { minutes = it },
             valueRange = 0f..MAX_SLEEP_MINUTES,
             colors = SliderDefaults.colors(
-                thumbColor = Color.White,
+                thumbColor = NovaAccentAmber,
                 activeTrackColor = NovaAccentEmerald,
                 inactiveTrackColor = Color.White.copy(alpha = 0.24f),
             ),
@@ -835,7 +858,7 @@ private fun SleepTimerSheetContent(
                 text = "نهاية المقطع الحالي",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = NovaTextPrimary,
+                color = Color.White,
                 modifier = Modifier.weight(1f),
             )
             if (endOfTrackArmed) {
@@ -862,6 +885,8 @@ private fun SleepTimerSheetContent(
     }
 }
 
+private val SLEEP_PRESET_MINUTES = listOf(15, 30, 45, 60)
+
 private const val MINUTE_MS = 60_000L
 private const val MAX_SLEEP_MINUTES = 120f
 
@@ -875,8 +900,8 @@ private fun AddToPlaylistDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = NovaPlayerChrome,
-        title = { Text(text = "إضافة إلى قائمة تشغيل") },
+        containerColor = PlayerSheetSurface,
+        title = { Text(text = "إضافة إلى قائمة تشغيل", color = Color.White) },
         text = {
             Column(
                 modifier = Modifier
@@ -915,6 +940,15 @@ private fun AddToPlaylistDialog(
                     singleLine = true,
                     label = { Text(text = "قائمة جديدة") },
                     shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        cursorColor = NovaAccentEmerald,
+                        focusedBorderColor = NovaAccentEmerald,
+                        unfocusedBorderColor = Color(0x33FFFFFF),
+                        focusedLabelColor = NovaAccentEmerald,
+                        unfocusedLabelColor = NovaTextSecondary,
+                    ),
                 )
             }
         },
@@ -923,45 +957,16 @@ private fun AddToPlaylistDialog(
                 enabled = newName.isNotBlank(),
                 onClick = { onAdd(newName.trim()) },
             ) {
-                Text(text = "إنشاء")
+                Text(text = "إنشاء", color = NovaAccentEmerald, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(text = "إلغاء")
+                Text(text = "إلغاء", color = NovaTextSecondary)
             }
         },
     )
 }
-
-@Composable
-private fun EqualizerDialog(onDismiss: () -> Unit) {
-    var preset by remember { mutableStateOf("محايد") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = NovaPlayerChrome,
-        title = { Text(text = "المعادل") },
-        text = {
-            Column {
-                EqualizerPresets.forEach { option ->
-                    OptionRow(
-                        label = option,
-                        selected = option == preset,
-                        onClick = { preset = option },
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.close))
-            }
-        },
-    )
-}
-
-private val EqualizerPresets = listOf("محايد", "باص عميق", "صوت واضح", "روك", "جاز", "كلاسيكي")
 
 /** Dead-centre luminous acoustic halo: circular cover inside a dual-tone pulsing orbital ring. */
 @Composable
@@ -977,8 +982,6 @@ private fun HaloCover(track: AudioFile?, isPlaying: Boolean) {
         }
     }
 
-    val tint = if (track != null) rememberArtworkTint(track) else NovaAccentEmerald
-
     val transition = rememberInfiniteTransition(label = "halo")
     val phase by transition.animateFloat(
         initialValue = 0f,
@@ -989,26 +992,37 @@ private fun HaloCover(track: AudioFile?, isPlaying: Boolean) {
         ),
         label = "haloPhase",
     )
+    val breath by transition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.06f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "haloBreath",
+    )
     val energy by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0.35f,
-        animationSpec = tween(durationMillis = 600),
+        targetValue = if (isPlaying) 1f else 0.32f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioLowBouncy,
+            stiffness = Spring.StiffnessVeryLow,
+        ),
         label = "haloEnergy",
     )
 
-    val bloomBrush = remember(tint) {
+    val bloomBrush = remember {
         Brush.radialGradient(
             colors = listOf(
-                tint.copy(alpha = 0.30f),
-                NovaAccentEmerald.copy(alpha = 0.10f),
+                NovaAccentEmerald.copy(alpha = 0.28f),
+                NovaAccentAmber.copy(alpha = 0.12f),
                 Color.Transparent,
             ),
         )
     }
-    val ringBrush = remember(tint) {
+    val ringBrush = remember {
         Brush.sweepGradient(
             colors = listOf(
                 NovaAccentEmerald,
-                tint,
                 NovaAccentAmber,
                 NovaAccentEmerald,
             ),
@@ -1068,6 +1082,12 @@ private fun HaloCover(track: AudioFile?, isPlaying: Boolean) {
                     style = pulseStroke,
                     alpha = 0.18f + 0.22f * energy,
                 )
+                drawCircle(
+                    color = NovaAccentEmerald,
+                    radius = ringRadius * breath,
+                    style = pulseStroke,
+                    alpha = 0.10f + 0.20f * energy,
+                )
 
                 drawIntoCanvas { canvas ->
                     val native = canvas.nativeCanvas
@@ -1099,7 +1119,7 @@ private fun HaloCover(track: AudioFile?, isPlaying: Boolean) {
                 modifier = Modifier
                     .size(COVER_SIZE)
                     .clip(CircleShape)
-                    .background(Color(0x33FFFFFF)),
+                    .background(PlayerGlassSurface),
                 contentAlignment = Alignment.Center,
             ) {
                 when (val current = artwork) {
@@ -1123,13 +1143,45 @@ private fun HaloCover(track: AudioFile?, isPlaying: Boolean) {
     }
 }
 
-/** Title, reciter, ruby-red heart and the quick bookmark control. */
+/** Bold track title and its subtitle, centred directly underneath the halo. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TrackHeaderRow(
-    track: AudioFile?,
+private fun TrackTitleBlock(track: AudioFile?) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = track?.title ?: stringResource(R.string.nothing_playing),
+            fontSize = 19.sp,
+            lineHeight = 24.sp,
+            fontWeight = FontWeight.Bold,
+            color = NovaTextPrimary,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Clip,
+            modifier = Modifier.basicMarquee(),
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = track?.artist?.takeIf { it.isNotBlank() } ?: AUDIO_FILE_FALLBACK,
+            fontSize = 13.sp,
+            color = NovaTextSecondary,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Sleep timer control on the right, ruby heart and quick bookmark on the left. */
+@Composable
+private fun PlayerSecondaryRow(
+    sleepRemainingMs: Long,
+    sleepAtTrackEnd: Boolean,
     isFavorite: Boolean,
     hasBookmark: Boolean,
+    onOpenSleepTimer: () -> Unit,
     onToggleFavorite: () -> Unit,
     onBookmark: () -> Unit,
 ) {
@@ -1138,29 +1190,12 @@ private fun TrackHeaderRow(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = track?.title ?: stringResource(R.string.nothing_playing),
-                    fontSize = 19.sp,
-                    lineHeight = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = NovaTextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Clip,
-                    modifier = Modifier.basicMarquee(),
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = track?.artist?.takeIf { it.isNotBlank() } ?: AUDIO_FILE_FALLBACK,
-                    fontSize = 13.sp,
-                    color = NovaTextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            Spacer(Modifier.width(8.dp))
-
+            SleepTimerControl(
+                remainingMs = sleepRemainingMs,
+                atTrackEnd = sleepAtTrackEnd,
+                onClick = onOpenSleepTimer,
+            )
+            Spacer(Modifier.weight(1f))
             GlassCircleButton(
                 icon = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                 contentDescription = if (isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
@@ -1168,9 +1203,7 @@ private fun TrackHeaderRow(
                 onClick = onToggleFavorite,
                 tint = if (isFavorite) NovaFavoriteRed else Color.White,
             )
-
-            Spacer(Modifier.width(8.dp))
-
+            Spacer(Modifier.width(10.dp))
             GlassCircleButton(
                 icon = if (hasBookmark) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                 contentDescription = "حفظ العلامة",
@@ -1178,6 +1211,58 @@ private fun TrackHeaderRow(
                 onClick = onBookmark,
                 tint = if (hasBookmark) NovaAccentAmber else Color.White,
             )
+        }
+    }
+}
+
+/** 38.dp glass clock that morphs into a live countdown pill while the timer runs. */
+@Composable
+private fun SleepTimerControl(
+    remainingMs: Long,
+    atTrackEnd: Boolean,
+    onClick: () -> Unit,
+) {
+    val active = remainingMs > 0L || atTrackEnd
+    Box(
+        modifier = Modifier
+            .animateContentSize()
+            .clip(CircleShape)
+            .background(if (active) Color(0x2EF5C451) else Color(0x1FFFFFFF))
+            .border(
+                BorderStroke(1.dp, if (active) NovaAccentAmber else Color(0x2EFFFFFF)),
+                CircleShape,
+            )
+            .clickable(onClick = onClick)
+            .then(
+                if (active) {
+                    Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                } else {
+                    Modifier.size(38.dp)
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Default.Timer,
+                contentDescription = "مؤقت النوم",
+                tint = if (active) NovaAccentAmber else Color.White,
+                modifier = Modifier.size(18.dp),
+            )
+            if (active) {
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = if (remainingMs > 0L) {
+                        formatPlaybackTime(remainingMs)
+                    } else {
+                        "نهاية المقطع"
+                    },
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = NovaAccentAmber,
+                )
+            }
         }
     }
 }
@@ -1342,42 +1427,53 @@ private fun waveformAmplitudes(seed: Long): FloatArray {
     }
 }
 
-/** Sculpted transport row: five controls symmetric around the dead-centre play/pause disc. */
+/** Sculpted transport capsule: shuffle and repeat flank the five core controls. */
 @Composable
 private fun TransportControls(
     isPlaying: Boolean,
     isBuffering: Boolean,
+    shuffleEnabled: Boolean,
+    repeatMode: Int,
     positionMs: Long,
     durationMs: Long,
     onTogglePlayPause: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
 ) {
     val safeDuration = durationMs.coerceAtLeast(0L)
+    val repeating = repeatMode != Player.REPEAT_MODE_OFF
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(26.dp))
             .background(Color(0x1F000000))
-            .padding(vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
+        ModeToggleButton(
+            icon = Icons.Default.Shuffle,
+            contentDescription = if (shuffleEnabled) "إيقاف العشوائي" else "تشغيل العشوائي",
+            active = shuffleEnabled,
+            onClick = onToggleShuffle,
+        )
         PlayerControlButton(
             icon = Icons.Default.SkipPrevious,
             contentDescription = stringResource(R.string.previous_track),
             tint = Color.White,
-            buttonSize = 36.dp,
-            iconSize = 24.dp,
+            buttonSize = 34.dp,
+            iconSize = 22.dp,
             onClick = onPrevious,
         )
         PlayerControlButton(
             icon = Icons.Default.Replay10,
             contentDescription = "إرجاع 10 ثوان",
             tint = Color.White,
-            buttonSize = 38.dp,
-            iconSize = 25.dp,
+            buttonSize = 36.dp,
+            iconSize = 24.dp,
             onClick = { onSeek((positionMs - SKIP_STEP_MS).coerceAtLeast(0L)) },
         )
         BigPlayPauseButton(
@@ -1389,18 +1485,105 @@ private fun TransportControls(
             icon = Icons.Default.Forward10,
             contentDescription = "تقديم 10 ثوان",
             tint = Color.White,
-            buttonSize = 38.dp,
-            iconSize = 25.dp,
+            buttonSize = 36.dp,
+            iconSize = 24.dp,
             onClick = { onSeek((positionMs + SKIP_STEP_MS).coerceIn(0L, safeDuration)) },
         )
         PlayerControlButton(
             icon = Icons.Default.SkipNext,
             contentDescription = stringResource(R.string.next_track),
             tint = Color.White,
-            buttonSize = 36.dp,
-            iconSize = 24.dp,
+            buttonSize = 34.dp,
+            iconSize = 22.dp,
             onClick = onNext,
         )
+        ModeToggleButton(
+            icon = if (repeatMode == Player.REPEAT_MODE_ONE) {
+                Icons.Default.RepeatOne
+            } else {
+                Icons.Default.Repeat
+            },
+            contentDescription = if (repeating) "إيقاف التكرار" else "تشغيل التكرار",
+            active = repeating,
+            onClick = onCycleRepeat,
+        )
+    }
+}
+
+/** 34.dp circle whose icon glows emerald while the mode is engaged. */
+@Composable
+private fun ModeToggleButton(
+    icon: ImageVector,
+    contentDescription: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(if (active) Color(0x262CE6B8) else Color.Transparent)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (active) NovaAccentEmerald else Color(0x99FFFFFF),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/** 64.dp luminous disc with a glowing emerald-to-amber double ring. */
+@Composable
+private fun BigPlayPauseButton(
+    isPlaying: Boolean,
+    isBuffering: Boolean,
+    onClick: () -> Unit,
+) {
+    val ringBrush = remember {
+        Brush.sweepGradient(
+            colors = listOf(
+                NovaAccentEmerald,
+                NovaAccentAmber,
+                NovaAccentEmerald,
+            ),
+        )
+    }
+    Box(
+        modifier = Modifier
+            .size(64.dp)
+            .clip(CircleShape)
+            .background(Color(0x332CE6B8))
+            .border(BorderStroke(2.dp, ringBrush), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(CircleShape)
+                .border(BorderStroke(1.dp, Color(0x66FFFFFF)), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isBuffering && !isPlaying) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(26.dp),
+                    color = NovaAccentEmerald,
+                    strokeWidth = 2.dp,
+                )
+            } else {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = stringResource(
+                        if (isPlaying) R.string.pause else R.string.play,
+                    ),
+                    tint = Color.White,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+        }
     }
 }
 
@@ -1429,132 +1612,74 @@ private fun PlayerControlButton(
     }
 }
 
-/** 66.dp luminous disc with a glowing emerald-to-amber double ring. */
+/** Frosted glass dock: three pure circular icon buttons, ordered right to left. */
 @Composable
-private fun BigPlayPauseButton(
-    isPlaying: Boolean,
-    isBuffering: Boolean,
-    onClick: () -> Unit,
+private fun PlayerIconDock(
+    speedLabel: String,
+    carModeActive: Boolean,
+    onOpenOptions: () -> Unit,
+    onOpenSpeed: () -> Unit,
+    onOpenCarMode: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val ringBrush = remember {
-        Brush.sweepGradient(
-            colors = listOf(
-                NovaAccentEmerald,
-                Color.White,
-                NovaAccentAmber,
-                NovaAccentEmerald,
-            ),
-        )
-    }
-    Box(
-        modifier = Modifier
-            .size(66.dp)
-            .clip(CircleShape)
-            .background(Color(0x332CE6B8))
-            .border(BorderStroke(2.dp, ringBrush), CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(52.dp)
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
                 .clip(CircleShape)
-                .border(BorderStroke(1.dp, Color(0x66FFFFFF)), CircleShape),
-            contentAlignment = Alignment.Center,
+                .background(Color(0x26000000))
+                .border(BorderStroke(1.dp, Color(0x22FFFFFF)), CircleShape)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            if (isBuffering && !isPlaying) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(26.dp),
-                    color = Color.White,
-                    strokeWidth = 2.dp,
-                )
-            } else {
+            DockCircleButton(onClick = onOpenOptions) {
                 Icon(
-                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = stringResource(
-                        if (isPlaying) R.string.pause else R.string.play,
-                    ),
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = stringResource(R.string.more_options),
                     tint = Color.White,
-                    modifier = Modifier.size(30.dp),
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            DockCircleButton(onClick = onOpenSpeed) {
+                Text(
+                    text = speedLabel,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = NovaAccentEmerald,
+                )
+            }
+            DockCircleButton(onClick = onOpenCarMode, active = carModeActive) {
+                Icon(
+                    imageVector = Icons.Default.DirectionsCar,
+                    contentDescription = "وضع القيادة",
+                    tint = if (carModeActive) NovaAccentAmber else Color.White,
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }
     }
 }
 
-/** Frosted dock with the four one-tap quick actions. */
 @Composable
-private fun QuickActionDock(
-    speedLabel: String,
-    abBadge: String?,
-    sleepBadge: String?,
-    carModeActive: Boolean,
-    onToggleAb: () -> Unit,
-    onOpenSpeed: () -> Unit,
-    onOpenSleep: () -> Unit,
-    onOpenCarMode: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(CircleShape)
-            .background(Color(0x26000000))
-            .border(BorderStroke(1.dp, Color(0x22FFFFFF)), CircleShape)
-            .padding(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        DockPill(
-            label = abBadge ?: "تكرار A-B",
-            active = abBadge != null,
-            onClick = onToggleAb,
-            modifier = Modifier.weight(1f),
-        )
-        DockPill(
-            label = speedLabel,
-            active = false,
-            onClick = onOpenSpeed,
-            modifier = Modifier.weight(1f),
-        )
-        DockPill(
-            label = sleepBadge ?: "مؤقت النوم",
-            active = sleepBadge != null,
-            onClick = onOpenSleep,
-            modifier = Modifier.weight(1f),
-        )
-        DockPill(
-            label = "وضع القيادة",
-            active = carModeActive,
-            onClick = onOpenCarMode,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
-@Composable
-private fun DockPill(
-    label: String,
-    active: Boolean,
+private fun DockCircleButton(
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    active: Boolean = false,
+    content: @Composable () -> Unit,
 ) {
     Box(
-        modifier = modifier
+        modifier = Modifier
+            .size(44.dp)
             .clip(CircleShape)
-            .background(if (active) Color(0x33F5C451) else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 8.dp),
+            .background(if (active) Color(0x33F5C451) else Color(0x1AFFFFFF))
+            .border(
+                BorderStroke(1.dp, if (active) NovaAccentAmber else Color(0x24FFFFFF)),
+                CircleShape,
+            )
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = label,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (active) NovaAccentAmber else Color(0xE6FFFFFF),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        content()
     }
 }
 
@@ -1816,7 +1941,7 @@ private fun QueueContent(
             Text(
                 text = stringResource(R.string.queue_empty),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = NovaTextSecondary,
                 modifier = Modifier.padding(vertical = 24.dp),
             )
         } else {
@@ -1871,7 +1996,7 @@ private fun QueueRow(
             Text(
                 text = track.artist,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = NovaTextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1879,38 +2004,49 @@ private fun QueueRow(
         Text(
             text = track.formattedDuration,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = NovaTextSecondary,
         )
     }
 }
 
+/** Deduplicated Arabic speed sheet: pick a multiplier, then close. */
 @Composable
-private fun PlaybackSpeedDialog(
+private fun PlaybackSpeedSheetContent(
     currentSpeed: Float,
     onSpeedSelected: (Float) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        title = { Text(stringResource(R.string.playback_speed)) },
-        text = {
-            Column {
-                PlaybackSpeedOptions.forEach { speed ->
-                    OptionRow(
-                        label = formatPlaybackSpeed(speed),
-                        selected = kotlin.math.abs(speed - currentSpeed) < 0.01f,
-                        onClick = { onSpeedSelected(speed) },
-                    )
-                }
-            }
-        },
-        confirmButton = {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp)
+            .padding(bottom = 20.dp),
+    ) {
+        Text(
+            text = "سرعة التشغيل",
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color.White,
+        )
+        Spacer(Modifier.height(10.dp))
+        PlaybackSpeedOptions.forEach { speed ->
+            OptionRow(
+                label = formatPlaybackSpeed(speed),
+                selected = kotlin.math.abs(speed - currentSpeed) < 0.01f,
+                onClick = { onSpeedSelected(speed) },
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+        ) {
             TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.close))
+                Text(text = "إغلاق", color = Color.White, fontWeight = FontWeight.Bold)
             }
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -1954,8 +2090,8 @@ private fun TrackInfoDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        title = { Text(stringResource(R.string.track_info)) },
+        containerColor = PlayerSheetSurface,
+        title = { Text(stringResource(R.string.track_info), color = Color.White) },
         text = {
             Column {
                 InfoRow(stringResource(R.string.track_info_title), track?.title ?: "—")
@@ -1973,7 +2109,7 @@ private fun TrackInfoDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.close))
+                Text(stringResource(R.string.close), color = NovaAccentEmerald)
             }
         },
     )
@@ -1989,13 +2125,13 @@ private fun InfoRow(label: String, value: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = NovaTextSecondary,
             modifier = Modifier.width(110.dp),
         )
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = NovaTextPrimary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -2009,7 +2145,6 @@ private val WAVEFORM_INSET = 12.dp
 private const val HALO_BAR_COUNT = 32
 private const val WAVEFORM_BAR_COUNT = 56
 private const val SKIP_STEP_MS = 10_000L
-private const val MIN_LOOP_SPAN_MS = 1_500L
 
 private val HALO_BAR_STEP = (2 * PI / HALO_BAR_COUNT).toFloat()
 private const val HALO_BAR_PHASE = 0.42f
@@ -2017,7 +2152,7 @@ private const val HALO_BAR_PHASE = 0.42f
 /** Subtitle used whenever a file carries no album tag. */
 private const val AUDIO_FILE_FALLBACK = "ملف صوتي"
 
-private fun applyAsRingtone(context: Context, track: AudioFile): String =
+internal fun applyAsRingtone(context: Context, track: AudioFile): String =
     runCatching {
         RingtoneManager.setActualDefaultRingtoneUri(
             context,
@@ -2036,3 +2171,21 @@ private fun applyAsRingtone(context: Context, track: AudioFile): String =
             error.message ?: "تعذر تعيين النغمة"
         }
     }
+
+/** Deep obsidian-navy backdrop: the player owns its flagship theme, independent of the library. */
+private val PlayerBackdrop = Brush.verticalGradient(
+    colors = listOf(Color(0xFF0B1016), Color(0xFF121A24)),
+)
+
+/** Frosted dark glass shared by the player sheets and the artwork placeholder. */
+private val PlayerGlassSurface = Color(0xFF151C26)
+
+/** Solid opaque surface behind the three-dot options sheet. */
+private val PlayerSheetSurface = Color(0xFF1A1B1E)
+
+private val SheetCancelRed = Color(0xFFFF4D5E)
+
+/** Blank thumb-reach strip that lifts the sheet's last row off the navigation bar. */
+private val SHEET_THUMB_REACH = 56.dp
+
+private const val UNKNOWN_COLLECTION_LABEL = "مجموعة غير معروفة"

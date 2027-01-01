@@ -64,6 +64,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -74,6 +75,7 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
@@ -148,6 +150,7 @@ import com.nova.audio.data.AudioFile
 import com.nova.audio.playback.PlaybackState
 import com.nova.audio.ui.player.MiniPlayer
 import com.nova.audio.ui.player.PlaybackActions
+import com.nova.audio.ui.player.applyAsRingtone
 import com.nova.audio.ui.theme.LocalNovaTheme
 import com.nova.audio.ui.theme.NovaPillSelected
 import com.nova.audio.ui.theme.NovaPillText
@@ -178,6 +181,16 @@ private const val RESUME_FLASH_MS = 750L
 private const val RESUME_TAIL_GUARD_MS = 1500L
 
 private val RubyRed = Color(0xFFFF3B5C)
+private val SheetCancelRed = Color(0xFFFF4D5E)
+
+/** Solid opaque surface behind the three-dot track sheet. */
+private val OpaqueSheetSurface = Color(0xFF1A1B1E)
+
+/** Blank thumb-reach strip that lifts the last sheet row off the navigation bar. */
+private val SHEET_THUMB_REACH = 56.dp
+
+private const val UNKNOWN_COLLECTION_LABEL = "مجموعة غير معروفة"
+
 private val FrostedGlass = Color(0x2B000000)
 private val FrostedBorder = Color(0x24FFFFFF)
 private val HeaderGlass = Color(0x2E000000)
@@ -200,7 +213,7 @@ fun LibraryScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val propertiesSheetState = rememberModalBottomSheetState()
-    val trackMenuSheetState = rememberModalBottomSheetState()
+    val trackMenuSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val sortSheetState = rememberModalBottomSheetState()
     val theme = LocalNovaTheme.current
     val opaqueSheetColor = remember(theme) {
@@ -695,73 +708,94 @@ fun LibraryScreen(
         ModalBottomSheet(
             onDismissRequest = { trackMenuFor = null },
             sheetState = trackMenuSheetState,
-            containerColor = opaqueSheetColor,
+            containerColor = OpaqueSheetSurface,
             contentColor = Color.White,
             scrimColor = Color(0xD9000000),
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             dragHandle = { SheetDragHandle() },
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(bottom = 16.dp),
-            ) {
-                OpaqueMenuAction(
-                    icon = Icons.Default.Close,
-                    label = "إلغاء",
-                    tint = RubyRed,
-                    onClick = { trackMenuFor = null },
-                )
-                OpaqueMenuAction(
-                    icon = Icons.Default.QueuePlayNext,
-                    label = "قائمة تشغيل التالي",
-                    onClick = {
-                        trackMenuFor = null
-                        handlePlayNext(menuTrack)
-                    },
-                )
-                OpaqueMenuAction(
-                    icon = Icons.Default.PlaylistAdd,
-                    label = "إضافة إلى قائمة انتظار التشغيل",
-                    onClick = {
-                        trackMenuFor = null
-                        actions.onPlayTracksNext(listOf(menuTrack))
-                        showMessage("تمت الإضافة إلى قائمة الانتظار")
-                    },
-                )
-                OpaqueMenuAction(
-                    icon = Icons.Default.PlaylistAdd,
-                    label = "إضافة إلى قائمة التشغيل",
-                    onClick = {
-                        trackMenuFor = null
-                        playlistDialogTargets = setOf(menuTrack.id)
-                        showAddToPlaylistDialog = true
-                    },
-                )
-                OpaqueMenuAction(
-                    icon = Icons.Default.Info,
-                    label = "معلومات الملف",
-                    onClick = {
-                        trackMenuFor = null
-                        showPropertiesFor = menuTrack
-                    },
-                )
-                OpaqueMenuAction(
-                    icon = Icons.Default.Share,
-                    label = "مشاركة الملف",
-                    onClick = {
-                        trackMenuFor = null
-                        handleShare(menuTrack)
-                    },
-                )
-                OpaqueMenuAction(
-                    icon = Icons.Default.Delete,
-                    label = "حذف",
-                    onClick = {
-                        trackMenuFor = null
-                        requestDelete(setOf(menuTrack.id))
-                    },
-                )
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.CenterEnd,
+                    ) {
+                        TextButton(onClick = { trackMenuFor = null }) {
+                            Text(
+                                text = "إلغاء",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SheetCancelRed,
+                            )
+                        }
+                    }
+                    OpaqueMenuAction(
+                        icon = Icons.Default.QueuePlayNext,
+                        label = "قائمة تشغيل التالي",
+                        onClick = {
+                            trackMenuFor = null
+                            handlePlayNext(menuTrack)
+                        },
+                    )
+                    OpaqueMenuAction(
+                        icon = Icons.Default.PlaylistAdd,
+                        label = "إضافة إلى قائمة انتظار التشغيل",
+                        onClick = {
+                            trackMenuFor = null
+                            actions.onPlayTracksNext(listOf(menuTrack))
+                            showMessage("تمت الإضافة إلى قائمة الانتظار")
+                        },
+                    )
+                    OpaqueMenuAction(
+                        icon = Icons.Default.PlaylistAdd,
+                        label = "إضافة إلى قائمة التشغيل",
+                        onClick = {
+                            trackMenuFor = null
+                            playlistDialogTargets = setOf(menuTrack.id)
+                            showAddToPlaylistDialog = true
+                        },
+                    )
+                    OpaqueMenuCollection(
+                        label = menuTrack.album.takeIf { it.isNotBlank() }
+                            ?: UNKNOWN_COLLECTION_LABEL,
+                    )
+                    OpaqueMenuAction(
+                        icon = Icons.Default.Info,
+                        label = "معلومات الملف",
+                        onClick = {
+                            trackMenuFor = null
+                            showPropertiesFor = menuTrack
+                        },
+                    )
+                    OpaqueMenuAction(
+                        icon = Icons.Default.Notifications,
+                        label = "تعيين كنغمة رنين",
+                        onClick = {
+                            trackMenuFor = null
+                            showMessage(applyAsRingtone(context, menuTrack))
+                        },
+                    )
+                    OpaqueMenuAction(
+                        icon = Icons.Default.Share,
+                        label = "مشاركة الملف",
+                        onClick = {
+                            trackMenuFor = null
+                            handleShare(menuTrack)
+                        },
+                    )
+                    OpaqueMenuAction(
+                        icon = Icons.Default.Delete,
+                        label = "حذف",
+                        onClick = {
+                            trackMenuFor = null
+                            requestDelete(setOf(menuTrack.id))
+                        },
+                    )
+                    Spacer(Modifier.height(SHEET_THUMB_REACH))
+                    Spacer(Modifier.navigationBarsPadding())
+                }
             }
         }
     }
@@ -1274,7 +1308,7 @@ private fun OpaqueMenuAction(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 22.dp, vertical = 14.dp),
+            .padding(horizontal = 22.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -1289,6 +1323,33 @@ private fun OpaqueMenuAction(
             fontSize = 16.sp,
             fontWeight = FontWeight.Medium,
             color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Read-only collection fact rendered in the same rhythm as the tappable rows. */
+@Composable
+private fun OpaqueMenuCollection(label: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 22.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Default.Album,
+            contentDescription = null,
+            tint = Color(0xB3FFFFFF),
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(16.dp))
+        Text(
+            text = "المجموعة: $label",
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+            color = Color(0xB3FFFFFF),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
