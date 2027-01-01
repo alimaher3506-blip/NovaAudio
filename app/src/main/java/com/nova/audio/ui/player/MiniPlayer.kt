@@ -2,8 +2,7 @@ package com.nova.audio.ui.player
 
 import android.graphics.Bitmap
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -22,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,9 +31,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
@@ -88,32 +90,37 @@ private const val AUDIO_FILE_SUBTITLE = "ملف صوتي"
 /** Vibrant ruby red used for every favorited heart in the app. */
 internal val NovaFavoriteRed = Color(0xFFFF3B5C)
 
+/** Emerald-cyan and warm amber-gold: the luminous accent pair shared by the halo and the player. */
+internal val NovaAccentEmerald = Color(0xFF2CE6B8)
+internal val NovaAccentAmber = Color(0xFFF5C451)
+
 /** Deep tint used when the track has no embedded artwork. */
 private val FALLBACK_TINT = Color(0xFF2B1D3F)
 
 /** Obsidian glass base that every mini player surface is blended onto. */
 private val OBSIDIAN_GLASS = Color(0xEB14151A)
 
-private val MINI_PLAYER_BORDER = Color(0x33FFFFFF)
+private val MINI_PLAYER_BORDER = Color(0x28FFFFFF)
 
 private val BEAM_TRACK = Color(0x1FFFFFFF)
 
 private val BAR_HEIGHT = 76.dp
-private val LOWER_THIRD_HEIGHT = 216.dp
+private val QUARTER_HEIGHT = 196.dp
 
 /** Upward travel that opens the full player. */
 private val SWIPE_UP_THRESHOLD = (-45).dp
 
-/** Deliberately high horizontal travel so track skipping never fires by accident. */
-private val SKIP_SWIPE_THRESHOLD = 85.dp
+private val THUMB_SIZE = 14.dp
+
+private const val SKIP_STEP_MS = 10_000L
 
 /**
- * Docked mini player with two stages: a compact 76.dp capsule and a 216.dp lower-third player.
+ * Floating mini player with two calm stages: a compact 76.dp capsule and a 196.dp quarter player.
  *
  * Artwork and text sit on the right (start in RTL) while the transport cluster sits on the left
  * (end in RTL), ordered right-to-left as favorite, play/pause and next. A single tap expands the
- * lower third, a double tap toggles playback, a swipe up opens the full player and a long
- * horizontal swipe skips tracks.
+ * quarter player, a double tap toggles playback and an upward swipe opens the full player from
+ * either stage.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -141,22 +148,18 @@ fun MiniPlayer(
 
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val skipThresholdPx = with(density) { SKIP_SWIPE_THRESHOLD.toPx() }
     val openThresholdPx = with(density) { SWIPE_UP_THRESHOLD.toPx() }
 
     val tint = rememberArtworkTint(track)
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(if (isExpanded) 26.dp else 24.dp)
 
     Box(
         modifier = modifier
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 12.dp)
             .fillMaxWidth()
-            .animateContentSize(
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-            )
-            .height(if (isExpanded) LOWER_THIRD_HEIGHT else BAR_HEIGHT)
+            .animateContentSize(animationSpec = tween(durationMillis = 240))
+            .height(if (isExpanded) QUARTER_HEIGHT else BAR_HEIGHT)
             .shadow(elevation = 20.dp, shape = shape)
             .clip(shape)
             .background(miniPlayerBrush(tint))
@@ -168,27 +171,6 @@ fun MiniPlayer(
                     onTogglePlayPause()
                 },
             )
-            .pointerInput(onNext, onPrevious, skipThresholdPx) {
-                var travel = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { travel = 0f },
-                    onDragCancel = { travel = 0f },
-                    onDragEnd = {
-                        if (travel <= -skipThresholdPx) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onNext()
-                        } else if (travel >= skipThresholdPx) {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onPrevious()
-                        }
-                        travel = 0f
-                    },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        travel += dragAmount
-                    },
-                )
-            }
             .pointerInput(onOpen, openThresholdPx) {
                 var travel = 0f
                 detectVerticalDragGestures(
@@ -213,7 +195,7 @@ fun MiniPlayer(
         }
 
         if (isExpanded) {
-            LowerThirdContent(
+            QuarterContent(
                 track = track,
                 subtitle = subtitle,
                 isFavorite = isFavorite,
@@ -222,14 +204,14 @@ fun MiniPlayer(
                 durationMs = duration,
                 progress = progress,
                 onToggleFavorite = onToggleFavorite,
-                onPrevious = onPrevious,
                 onTogglePlayPause = onTogglePlayPause,
+                onPrevious = onPrevious,
                 onNext = onNext,
                 onSeek = onSeek,
                 onCollapse = { isExpanded = false },
             )
         } else {
-            BarContent(
+            CompactContent(
                 track = track,
                 subtitle = subtitle,
                 isFavorite = isFavorite,
@@ -276,7 +258,7 @@ private fun LightBeamProgress(
 }
 
 @Composable
-private fun BarContent(
+private fun CompactContent(
     track: AudioFile,
     subtitle: String,
     isFavorite: Boolean,
@@ -290,7 +272,7 @@ private fun BarContent(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 10.dp),
+                .padding(start = 10.dp, end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TrackArtworkView(
@@ -325,17 +307,17 @@ private fun BarContent(
                 )
             }
 
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(4.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 FavoriteHeart(
                     isFavorite = isFavorite,
                     onClick = onToggleFavorite,
                     touchSize = 36.dp,
-                    iconSize = 21.dp,
+                    iconSize = 20.dp,
                 )
                 RingPlayPause(
                     isPlaying = isPlaying,
@@ -347,15 +329,19 @@ private fun BarContent(
                     contentDescription = "التالي",
                     onClick = onNext,
                     touchSize = 36.dp,
-                    iconSize = 23.dp,
+                    iconSize = 22.dp,
                 )
             }
         }
     }
 }
 
+/**
+ * Quarter-screen stage: text row on top, a sleek scrubbable beam in the middle and a sculpted
+ * transport cluster around a large dead-centre play/pause disc. No waveform, no cover art.
+ */
 @Composable
-private fun LowerThirdContent(
+private fun QuarterContent(
     track: AudioFile,
     subtitle: String,
     isFavorite: Boolean,
@@ -364,8 +350,8 @@ private fun LowerThirdContent(
     durationMs: Long,
     progress: Float,
     onToggleFavorite: () -> Unit,
-    onPrevious: () -> Unit,
     onTogglePlayPause: () -> Unit,
+    onPrevious: () -> Unit,
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
     onCollapse: () -> Unit,
@@ -377,6 +363,11 @@ private fun LowerThirdContent(
     } else {
         positionMs
     }
+    val safeDuration = durationMs.coerceAtLeast(0L)
+
+    fun seekBy(deltaMs: Long) {
+        onSeek((positionMs + deltaMs).coerceIn(0L, safeDuration))
+    }
 
     Column(
         modifier = Modifier
@@ -385,14 +376,6 @@ private fun LowerThirdContent(
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TrackArtworkView(
-                    track = track,
-                    size = 70.dp,
-                    corner = 18.dp,
-                )
-
-                Spacer(Modifier.width(12.dp))
-
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track.title,
@@ -416,6 +399,13 @@ private fun LowerThirdContent(
 
                 Spacer(Modifier.width(4.dp))
 
+                FavoriteHeart(
+                    isFavorite = isFavorite,
+                    onClick = onToggleFavorite,
+                    touchSize = 34.dp,
+                    iconSize = 20.dp,
+                )
+
                 Box(
                     modifier = Modifier
                         .size(34.dp)
@@ -428,7 +418,7 @@ private fun LowerThirdContent(
                         imageVector = Icons.Default.KeyboardArrowDown,
                         contentDescription = null,
                         tint = Color.White,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(22.dp),
                     )
                 }
             }
@@ -457,120 +447,45 @@ private fun LowerThirdContent(
 
         Spacer(Modifier.weight(1f))
 
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
-                FavoriteHeart(
-                    isFavorite = isFavorite,
-                    onClick = onToggleFavorite,
-                    touchSize = 46.dp,
-                    iconSize = 26.dp,
-                )
                 TransportIcon(
                     icon = Icons.Default.SkipPrevious,
                     contentDescription = "السابق",
                     onClick = onPrevious,
-                    touchSize = 46.dp,
-                    iconSize = 28.dp,
+                    touchSize = 36.dp,
+                    iconSize = 22.dp,
+                )
+                TransportIcon(
+                    icon = Icons.Default.Replay10,
+                    contentDescription = "إرجاع 10 ثوان",
+                    onClick = { seekBy(-SKIP_STEP_MS) },
+                    touchSize = 36.dp,
+                    iconSize = 22.dp,
                 )
                 PlayPauseButton(
                     isPlaying = isPlaying,
                     onClick = onTogglePlayPause,
                 )
                 TransportIcon(
+                    icon = Icons.Default.Forward10,
+                    contentDescription = "تقديم 10 ثوان",
+                    onClick = { seekBy(SKIP_STEP_MS) },
+                    touchSize = 36.dp,
+                    iconSize = 22.dp,
+                )
+                TransportIcon(
                     icon = Icons.Default.SkipNext,
                     contentDescription = "التالي",
                     onClick = onNext,
-                    touchSize = 46.dp,
-                    iconSize = 28.dp,
+                    touchSize = 36.dp,
+                    iconSize = 22.dp,
                 )
             }
-        }
-    }
-}
-
-/**
- * Custom scrubbable progress bar: a 4.dp rounded track with a glowing fill and a 12.dp thumb.
- * Replaces the bulky Material slider so the lower third stays sculpted.
- */
-@Composable
-private fun ScrubBar(
-    fraction: Float,
-    onScrub: (Float) -> Unit,
-    onCommit: (Float) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val clamped = fraction.coerceIn(0f, 1f)
-    var widthPx by remember { mutableStateOf(0) }
-    var pendingFraction by remember { mutableStateOf(clamped) }
-    val widthDp = with(LocalDensity.current) { widthPx.toDp() }
-    val thumbOffset = (widthDp * clamped - 6.dp)
-        .coerceIn(0.dp, (widthDp - 12.dp).coerceAtLeast(0.dp))
-
-    fun fractionAt(x: Float): Float =
-        if (widthPx > 0) (x / widthPx.toFloat()).coerceIn(0f, 1f) else 0f
-
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .height(24.dp)
-                .onSizeChanged { widthPx = it.width }
-                .pointerInput(widthPx) {
-                    detectTapGestures { offset ->
-                        val target = fractionAt(offset.x)
-                        pendingFraction = target
-                        onScrub(target)
-                        onCommit(target)
-                    }
-                }
-                .pointerInput(widthPx) {
-                    detectHorizontalDragGestures(
-                        onDragStart = { offset ->
-                            val start = fractionAt(offset.x)
-                            pendingFraction = start
-                            onScrub(start)
-                        },
-                        onDragEnd = { onCommit(pendingFraction) },
-                        onDragCancel = { onCommit(pendingFraction) },
-                        onHorizontalDrag = { change, _ ->
-                            change.consume()
-                            val target = fractionAt(change.position.x)
-                            pendingFraction = target
-                            onScrub(target)
-                        },
-                    )
-                },
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Color.White.copy(alpha = 0.18f)),
-            )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(clamped)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(Color(0xCCFFFFFF), Color(0xFFFFFFFF)),
-                        ),
-                    ),
-            )
-            Box(
-                modifier = Modifier
-                    .offset(x = thumbOffset)
-                    .size(12.dp)
-                    .clip(CircleShape)
-                    .background(Color.White),
-            )
         }
     }
 }
@@ -605,7 +520,7 @@ private fun FavoriteHeart(
         Icon(
             imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
             contentDescription = null,
-            tint = if (isFavorite) NovaFavoriteRed else Color.White,
+            tint = NovaFavoriteRed,
             modifier = Modifier.size(iconSize),
         )
     }
@@ -666,6 +581,7 @@ private fun RingPlayPause(
     }
 }
 
+/** Large dead-centre play/pause disc for the quarter player. */
 @Composable
 private fun PlayPauseButton(
     isPlaying: Boolean,
@@ -673,9 +589,10 @@ private fun PlayPauseButton(
 ) {
     Box(
         modifier = Modifier
-            .size(56.dp)
+            .size(60.dp)
             .clip(CircleShape)
             .background(Color.White.copy(alpha = 0.16f))
+            .border(BorderStroke(1.dp, Color(0x33FFFFFF)), CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -685,6 +602,92 @@ private fun PlayPauseButton(
             tint = Color.White,
             modifier = Modifier.size(30.dp),
         )
+    }
+}
+
+/**
+ * Custom scrubbable beam: a 4.dp rounded track with an accent glow fill and a 14.dp thumb dot.
+ * Replaces the bulky Material slider so the quarter player stays sculpted.
+ */
+@Composable
+private fun ScrubBar(
+    fraction: Float,
+    onScrub: (Float) -> Unit,
+    onCommit: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val clamped = fraction.coerceIn(0f, 1f)
+    var widthPx by remember { mutableStateOf(0) }
+    var pendingFraction by remember { mutableStateOf(clamped) }
+    val widthDp = with(LocalDensity.current) { widthPx.toDp() }
+    val thumbOffset = (widthDp * clamped - THUMB_SIZE / 2)
+        .coerceIn(0.dp, (widthDp - THUMB_SIZE).coerceAtLeast(0.dp))
+
+    fun fractionAt(x: Float): Float =
+        if (widthPx > 0) (x / widthPx.toFloat()).coerceIn(0f, 1f) else 0f
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(24.dp)
+                .onSizeChanged { widthPx = it.width }
+                .pointerInput(widthPx) {
+                    detectTapGestures { offset ->
+                        val target = fractionAt(offset.x)
+                        pendingFraction = target
+                        onScrub(target)
+                        onCommit(target)
+                    }
+                }
+                .pointerInput(widthPx) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            val start = fractionAt(offset.x)
+                            pendingFraction = start
+                            onScrub(start)
+                        },
+                        onDragEnd = { onCommit(pendingFraction) },
+                        onDragCancel = { onCommit(pendingFraction) },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            val target = fractionAt(change.position.x)
+                            pendingFraction = target
+                            onScrub(target)
+                        },
+                    )
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color.White.copy(alpha = 0.18f)),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(clamped)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                NovaAccentEmerald.copy(alpha = 0.75f),
+                                NovaAccentAmber,
+                            ),
+                        ),
+                    ),
+            )
+            Box(
+                modifier = Modifier
+                    .offset(x = thumbOffset)
+                    .size(THUMB_SIZE)
+                    .clip(CircleShape)
+                    .background(Color.White),
+            )
+        }
     }
 }
 
@@ -703,7 +706,7 @@ private fun blendObsidian(tint: Color, weight: Float): Color = Color(
 )
 
 @Composable
-private fun rememberArtworkTint(track: AudioFile): Color {
+internal fun rememberArtworkTint(track: AudioFile): Color {
     val context = LocalContext.current.applicationContext
     val tint by produceState(FALLBACK_TINT, track.id) {
         value = FALLBACK_TINT

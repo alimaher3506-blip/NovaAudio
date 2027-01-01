@@ -5,6 +5,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,6 +24,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nova.audio.data.NovaUiPreferences
@@ -22,6 +36,9 @@ import com.nova.audio.ui.player.NowPlayingScreen
 import com.nova.audio.ui.player.PlaybackActions
 import com.nova.audio.ui.settings.SettingsScreen
 import com.nova.audio.ui.theme.NovaAudioTheme
+
+/** Darkened scrim that keeps the status bar legible above the sheet's rounded shoulders. */
+private val SheetScrim = Color(0x80000000)
 
 class MainActivity : ComponentActivity() {
 
@@ -88,40 +105,70 @@ private fun NovaAudioApp(
     }
 
     val nowPlayingVisible = showNowPlaying && playback.currentTrack != null
+    val sheetInteraction = remember { MutableInteractionSource() }
 
-    BackHandler(enabled = nowPlayingVisible) {
-        showNowPlaying = false
-    }
     BackHandler(enabled = showSettings && !nowPlayingVisible) {
         showSettings = false
     }
 
-    when {
-        nowPlayingVisible -> NowPlayingScreen(
-            state = playback,
-            actions = actions,
-            onCollapse = { showNowPlaying = false },
-            libraryViewModel = libraryViewModel,
-        )
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (showSettings) {
+            SettingsScreen(
+                preferences = preferences,
+                onBack = { showSettings = false },
+                onSelectTheme = libraryViewModel::setThemeId,
+                onToggleTab = libraryViewModel::toggleTabVisibility,
+                onMoveTab = libraryViewModel::moveTab,
+                onAutoPlayNextChange = libraryViewModel::setAutoPlayNext,
+                onIgnoreShortAudioChange = libraryViewModel::setIgnoreShortAudio,
+                onDefaultSleepTimerChange = libraryViewModel::setDefaultSleepTimer,
+                onRescan = { libraryViewModel.loadLibrary(force = true) },
+            )
+        } else {
+            LibraryScreen(
+                playback = playback,
+                actions = actions,
+                onOpenNowPlaying = { showNowPlaying = true },
+                onOpenSettings = { showSettings = true },
+                libraryViewModel = libraryViewModel,
+            )
+        }
 
-        showSettings -> SettingsScreen(
-            preferences = preferences,
-            onBack = { showSettings = false },
-            onSelectTheme = libraryViewModel::setThemeId,
-            onToggleTab = libraryViewModel::toggleTabVisibility,
-            onMoveTab = libraryViewModel::moveTab,
-            onAutoPlayNextChange = libraryViewModel::setAutoPlayNext,
-            onIgnoreShortAudioChange = libraryViewModel::setIgnoreShortAudio,
-            onDefaultSleepTimerChange = libraryViewModel::setDefaultSleepTimer,
-            onRescan = { libraryViewModel.loadLibrary(force = true) },
-        )
+        AnimatedVisibility(
+            visible = nowPlayingVisible,
+            enter = slideInVertically(
+                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+            ) { height -> height } + fadeIn(animationSpec = tween(durationMillis = 200)),
+            exit = slideOutVertically(
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+            ) { height -> height } + fadeOut(animationSpec = tween(durationMillis = 180)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        interactionSource = sheetInteraction,
+                        indication = null,
+                        onClick = {},
+                    ),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(SheetScrim),
+                )
+                NowPlayingScreen(
+                    state = playback,
+                    actions = actions,
+                    onCollapse = { showNowPlaying = false },
+                    libraryViewModel = libraryViewModel,
+                )
+            }
+        }
+    }
 
-        else -> LibraryScreen(
-            playback = playback,
-            actions = actions,
-            onOpenNowPlaying = { showNowPlaying = true },
-            onOpenSettings = { showSettings = true },
-            libraryViewModel = libraryViewModel,
-        )
+    BackHandler(enabled = nowPlayingVisible) {
+        showNowPlaying = false
     }
 }
