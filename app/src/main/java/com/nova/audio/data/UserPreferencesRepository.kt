@@ -28,6 +28,18 @@ object NovaTabKeys {
     val DEFAULT_ORDER: List<String> = listOf(ALL, FAVORITES, PLAYLISTS, COLLECTIONS, FOLDERS)
 }
 
+/** Persisted A-B loop markers for a single track; inactive while [endMs] is not after [startMs]. */
+data class NovaAbLoop(
+    val trackId: Long = NO_AB_TRACK,
+    val startMs: Long = NO_AB_MARKER,
+    val endMs: Long = NO_AB_MARKER,
+) {
+    companion object {
+        const val NO_AB_TRACK = -1L
+        const val NO_AB_MARKER = -1L
+    }
+}
+
 /** Every user owned UI preference in one immutable snapshot. */
 data class NovaUiPreferences(
     val themeId: Int = DEFAULT_NOVA_THEME_ID,
@@ -100,6 +112,25 @@ class UserPreferencesRepository(context: Context) {
             miniPlayerOffsetDp = preferences[MINI_PLAYER_OFFSET_DP] ?: 0f,
             miniPlayerCollapsed = preferences[MINI_PLAYER_COLLAPSED] ?: false,
         )
+    }
+
+    /** A-B loop markers of the track that last armed them, surviving process death. */
+    val abLoop: Flow<NovaAbLoop> = appContext.novaUserDataStore.data.map { preferences ->
+        NovaAbLoop(
+            trackId = preferences[AB_LOOP_TRACK_ID] ?: NovaAbLoop.NO_AB_TRACK,
+            startMs = preferences[AB_LOOP_START_MS] ?: NovaAbLoop.NO_AB_MARKER,
+            endMs = preferences[AB_LOOP_END_MS] ?: NovaAbLoop.NO_AB_MARKER,
+        )
+    }
+
+    /** Wall-clock deadline of the running sleep timer, or `0L` when it is off. */
+    val sleepTimerEndAtMs: Flow<Long> = appContext.novaUserDataStore.data.map { preferences ->
+        preferences[SLEEP_TIMER_END_AT_MS] ?: 0L
+    }
+
+    /** Equalizer hook state handed to the playback layer. */
+    val equalizerEnabled: Flow<Boolean> = appContext.novaUserDataStore.data.map { preferences ->
+        preferences[EQUALIZER_ENABLED] ?: false
     }
 
     suspend fun setFavorites(ids: Set<Long>) = withContext(Dispatchers.IO) {
@@ -250,6 +281,35 @@ class UserPreferencesRepository(context: Context) {
         }
     }
 
+    /** Persists both A-B markers; pass [NovaAbLoop.NO_AB_MARKER] for an end marker that is not set yet. */
+    suspend fun setAbLoop(trackId: Long, startMs: Long, endMs: Long) = withContext(Dispatchers.IO) {
+        appContext.novaUserDataStore.edit { preferences ->
+            preferences[AB_LOOP_TRACK_ID] = trackId
+            preferences[AB_LOOP_START_MS] = startMs.coerceAtLeast(NovaAbLoop.NO_AB_MARKER)
+            preferences[AB_LOOP_END_MS] = endMs.coerceAtLeast(NovaAbLoop.NO_AB_MARKER)
+        }
+    }
+
+    suspend fun clearAbLoop() = withContext(Dispatchers.IO) {
+        appContext.novaUserDataStore.edit { preferences ->
+            preferences.remove(AB_LOOP_TRACK_ID)
+            preferences.remove(AB_LOOP_START_MS)
+            preferences.remove(AB_LOOP_END_MS)
+        }
+    }
+
+    suspend fun setSleepTimerEndAtMs(endAtMs: Long) = withContext(Dispatchers.IO) {
+        appContext.novaUserDataStore.edit { preferences ->
+            preferences[SLEEP_TIMER_END_AT_MS] = endAtMs.coerceAtLeast(0L)
+        }
+    }
+
+    suspend fun setEqualizerEnabled(enabled: Boolean) = withContext(Dispatchers.IO) {
+        appContext.novaUserDataStore.edit { preferences ->
+            preferences[EQUALIZER_ENABLED] = enabled
+        }
+    }
+
     private fun playlistTracksKey(name: String) = stringSetPreferencesKey("playlist_tracks_${name.lowercase()}")
 
     private fun decodeTrackIds(raw: String?): List<Long> = raw
@@ -273,6 +333,11 @@ class UserPreferencesRepository(context: Context) {
         val LAST_PLAYED_POSITION_MS = longPreferencesKey("last_played_position_ms")
         val RECENT_TRACK_IDS = stringPreferencesKey("recent_track_ids")
         val SORT_OPTION = stringPreferencesKey("library_sort_option")
+        val AB_LOOP_TRACK_ID = longPreferencesKey("ab_loop_track_id")
+        val AB_LOOP_START_MS = longPreferencesKey("ab_loop_start_ms")
+        val AB_LOOP_END_MS = longPreferencesKey("ab_loop_end_ms")
+        val SLEEP_TIMER_END_AT_MS = longPreferencesKey("sleep_timer_end_at_ms")
+        val EQUALIZER_ENABLED = booleanPreferencesKey("equalizer_enabled")
         const val PLAYLIST_TRACKS_PREFIX = "playlist_tracks_"
         const val TRACK_ID_SEPARATOR = ","
         const val MAX_RECENT_TRACKS = 30

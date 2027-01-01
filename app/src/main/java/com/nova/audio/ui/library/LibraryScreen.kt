@@ -35,9 +35,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -46,6 +48,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -191,6 +194,15 @@ private val SHEET_THUMB_REACH = 56.dp
 
 private const val UNKNOWN_COLLECTION_LABEL = "مجموعة غير معروفة"
 
+/** Collapsed mini player capsule height; the list reserves this plus its margins and the nav bar. */
+private val MINI_PLAYER_BAR_HEIGHT = 76.dp
+
+/** Inner capsule padding (12.dp x2) plus the outer lift (8.dp x2) around the mini player. */
+private val MINI_PLAYER_VERTICAL_MARGINS = 40.dp
+
+private val NovaFeedbackSurface = Color(0xFF182230)
+private val NovaFeedbackBorder = Color(0xFF2CE6B8)
+
 private val FrostedGlass = Color(0x2B000000)
 private val FrostedBorder = Color(0x24FFFFFF)
 private val HeaderGlass = Color(0x2E000000)
@@ -248,6 +260,7 @@ fun LibraryScreen(
     var resumeFlashVisible by remember { mutableStateOf(false) }
     var resumeFlashPlaying by remember { mutableStateOf(false) }
     var resumeFlashToken by remember { mutableStateOf(0) }
+    var resumeAvailable by remember { mutableStateOf(true) }
 
     val sortMode = remember(sortOption) { NovaSortMode.fromKey(sortOption) }
     val libraryTracks = (uiState as? LibraryUiState.Ready)?.tracks.orEmpty()
@@ -306,6 +319,11 @@ fun LibraryScreen(
     val isSelectionMode = selectedIds.isNotEmpty()
     val allSelected = visibleTracks.isNotEmpty() && visibleTracks.all { it.id in selectedIds }
     val miniPlayerVisible = playback.currentTrack != null
+
+    LaunchedEffect(resumeTrack?.id, resumeTrack?.uri) {
+        val target = resumeTrack ?: return@LaunchedEffect
+        resumeAvailable = audioUriExists(context, target.uri)
+    }
 
     LaunchedEffect(selectedPill) {
         openFolder = null
@@ -480,31 +498,41 @@ fun LibraryScreen(
 
     val handleResumeTap: () -> Unit = {
         val track = resumeTrack
-        when {
-            track == null -> onOpenNowPlaying()
-
-            playback.currentTrack?.id == track.id -> {
-                resumeFlashPlaying = playback.isPlaying
-                resumeFlashToken += 1
-                actions.onTogglePlayPause()
-            }
-
-            else -> {
-                val index = readyTracks.indexOfFirst { it.id == track.id }
-                if (index >= 0) {
+        if (track == null) {
+            onOpenNowPlaying()
+        } else {
+            scope.launch {
+                if (!audioUriExists(context, track.uri)) {
+                    resumeAvailable = false
+                    showMessage("تعذر العثور على الملف، ربما تم نقله أو حذفه")
+                    return@launch
+                }
+                resumeAvailable = true
+                if (playback.currentTrack?.id == track.id) {
+                    resumeFlashPlaying = playback.isPlaying
+                    resumeFlashToken += 1
+                    actions.onTogglePlayPause()
+                } else {
+                    val index = readyTracks.indexOfFirst { it.id == track.id }
                     val savedPosition = playback.lastPlayedPositionMs.coerceAtMost(
                         (track.durationMs - RESUME_TAIL_GUARD_MS).coerceAtLeast(0L),
                     )
                     resumeFlashPlaying = false
                     resumeFlashToken += 1
-                    actions.onTrackSelected(readyTracks, index)
+                    if (index >= 0) {
+                        actions.onTrackSelected(readyTracks, index)
+                    } else {
+                        actions.onTrackSelected(listOf(track), 0)
+                    }
                     if (savedPosition > 0L) actions.onSeek(savedPosition)
-                } else {
-                    onOpenNowPlaying()
                 }
             }
         }
     }
+
+    val navigationBarHeight = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val miniPlayerReserve =
+        MINI_PLAYER_BAR_HEIGHT + MINI_PLAYER_VERTICAL_MARGINS + navigationBarHeight + 16.dp
 
     Box(
         modifier = Modifier
@@ -538,6 +566,7 @@ fun LibraryScreen(
                     recentActive = selectedPill == PILL_RECENT,
                     resumeTrack = resumeTrack,
                     resumeIsLive = resumeIsLive,
+                    resumeAvailable = resumeAvailable,
                     flashVisible = resumeFlashVisible,
                     flashPlaying = resumeFlashPlaying,
                     onToggleFavorites = {
@@ -607,8 +636,8 @@ fun LibraryScreen(
                             selectedIds = selectedIds,
                             isSelectionMode = isSelectionMode,
                             bottomPadding = when {
-                                isSelectionMode -> 176.dp
-                                miniPlayerVisible -> 96.dp
+                                isSelectionMode -> maxOf(176.dp, miniPlayerReserve)
+                                miniPlayerVisible -> miniPlayerReserve
                                 else -> 24.dp
                             },
                             onClearSearch = { searchQuery = "" },
@@ -695,12 +724,14 @@ fun LibraryScreen(
                 .navigationBarsPadding()
                 .padding(
                     bottom = when {
-                        isSelectionMode -> 176.dp
-                        miniPlayerVisible -> 96.dp
+                        isSelectionMode -> maxOf(176.dp, miniPlayerReserve)
+                        miniPlayerVisible -> miniPlayerReserve
                         else -> 12.dp
                     },
                 ),
-        )
+        ) { data ->
+            NovaFeedbackSnackbar(message = data.visuals.message)
+        }
     }
 
     val menuTrack = trackMenuFor
@@ -1528,6 +1559,7 @@ private fun LibraryBentoRow(
     recentActive: Boolean,
     resumeTrack: AudioFile?,
     resumeIsLive: Boolean,
+    resumeAvailable: Boolean,
     flashVisible: Boolean,
     flashPlaying: Boolean,
     onToggleFavorites: () -> Unit,
@@ -1562,6 +1594,7 @@ private fun LibraryBentoRow(
             ResumeSquare(
                 track = resumeTrack,
                 isLive = resumeIsLive,
+                available = resumeAvailable,
                 flashVisible = flashVisible,
                 flashPlaying = flashPlaying,
                 onClick = onResumeTap,
@@ -1617,6 +1650,7 @@ private fun FilterSquare(
 private fun ResumeSquare(
     track: AudioFile?,
     isLive: Boolean,
+    available: Boolean,
     flashVisible: Boolean,
     flashPlaying: Boolean,
     onClick: () -> Unit,
@@ -1694,18 +1728,23 @@ private fun ResumeSquare(
         Spacer(Modifier.height(4.dp))
         Text(
             text = "استكمال الاستماع",
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = NovaTextPrimary,
+            fontSize = 9.sp,
+            lineHeight = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = NovaTextPrimary.copy(alpha = 0.65f),
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
+        Spacer(Modifier.height(2.dp))
         Text(
             text = track?.title ?: "لا يوجد ملف سابق",
             modifier = Modifier
                 .fillMaxWidth()
-                .basicMarquee(),
-            fontSize = 11.sp,
-            color = NovaTextSecondary,
+                .basicMarquee(iterations = Int.MAX_VALUE),
+            fontSize = 11.5.sp,
+            lineHeight = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = NovaTextSecondary.copy(alpha = if (available) 1f else 0.55f),
             maxLines = 1,
             textAlign = TextAlign.Center,
         )
@@ -1923,14 +1962,17 @@ private fun LibraryPill(
 private const val UNKNOWN_FOLDER = "التخزين"
 private const val AUDIO_FILE_LABEL = "ملف صوتي"
 
+/** Placeholder tags some encoders write into the artist field; they must never reach the UI. */
+private val PLACEHOLDER_ARTIST = Regex("(?i)<*unknown>*([\\s_-]+(artist|author|performer))?")
+
 /** Neutral label used instead of blank or placeholder artist metadata. */
-private fun displayArtist(artist: String): String {
+internal fun displayArtistLabel(artist: String): String {
     val trimmed = artist.trim()
-    val unknown = trimmed.isEmpty() ||
-        trimmed.equals("Unknown artist", ignoreCase = true) ||
-        trimmed.equals("<unknown>", ignoreCase = true) ||
-        trimmed.equals("unknown", ignoreCase = true)
-    return if (unknown) AUDIO_FILE_LABEL else trimmed
+    return if (trimmed.isEmpty() || PLACEHOLDER_ARTIST.matches(trimmed)) {
+        AUDIO_FILE_LABEL
+    } else {
+        trimmed
+    }
 }
 
 @Composable
@@ -2032,11 +2074,12 @@ private fun DrillDownHeader(title: String, onBack: () -> Unit) {
 private fun GroupedListContent(
     groups: List<GroupInfo>,
     onOpen: (String) -> Unit,
+    bottomPadding: Dp,
     modifier: Modifier = Modifier.fillMaxSize(),
 ) {
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
+        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = bottomPadding),
     ) {
         items(items = groups, key = { it.key }) { group ->
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -2161,7 +2204,11 @@ private fun LibraryBody(
             if (groups.isEmpty()) {
                 EmptyTabState("لا توجد مجلدات مطابقة")
             } else {
-                GroupedListContent(groups = groups, onOpen = { onOpenFolder(it) })
+                GroupedListContent(
+                    groups = groups,
+                    onOpen = { onOpenFolder(it) },
+                    bottomPadding = bottomPadding,
+                )
             }
         } else {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -2324,7 +2371,7 @@ private fun TrackRow(
             )
             Spacer(Modifier.height(3.dp))
             Text(
-                text = displayArtist(track.artist),
+                text = displayArtistLabel(track.artist),
                 fontSize = 13.sp,
                 lineHeight = 17.sp,
                 color = NovaTextSecondary,
@@ -2642,6 +2689,36 @@ private object ArtworkTintCache {
         )
         return Color(vibrant)
     }
+}
+
+/** Dark glass feedback pill used by every snackbar so no bright white box ever appears. */
+@Composable
+internal fun NovaFeedbackSnackbar(message: String, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = modifier
+            .padding(horizontal = 4.dp)
+            .clip(shape)
+            .background(NovaFeedbackSurface)
+            .border(BorderStroke(1.dp, NovaFeedbackBorder), shape)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
+    ) {
+        Text(
+            text = message,
+            fontSize = 13.sp,
+            lineHeight = 17.sp,
+            fontWeight = FontWeight.Medium,
+            color = NovaTextPrimary,
+        )
+    }
+}
+
+/** True while the audio URI is still resolvable, so a moved or deleted file never crashes resume. */
+internal suspend fun audioUriExists(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(MediaStore.Audio.Media._ID), null, null, null)
+            ?.use { cursor -> cursor.moveToFirst() } ?: false
+    }.getOrDefault(false)
 }
 
 @Composable

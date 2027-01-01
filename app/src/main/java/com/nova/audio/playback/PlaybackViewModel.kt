@@ -13,6 +13,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import com.nova.audio.data.AudioFile
+import com.nova.audio.data.NovaAbLoop
 import com.nova.audio.data.UserPreferencesRepository
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -40,7 +42,18 @@ data class PlaybackState(
     val recentTrackIds: List<Long> = emptyList(),
     val lastPlayedTrackId: Long = -1L,
     val lastPlayedPositionMs: Long = 0L,
+    val abLoopTrackId: Long = NovaAbLoop.NO_AB_TRACK,
+    val abLoopStartMs: Long = NovaAbLoop.NO_AB_MARKER,
+    val abLoopEndMs: Long = NovaAbLoop.NO_AB_MARKER,
+    val equalizerEnabled: Boolean = false,
 )
+
+/** True while the A-B markers belong to the active track and enclose a usable span. */
+val PlaybackState.isAbLoopEngaged: Boolean
+    get() = abLoopTrackId != NovaAbLoop.NO_AB_TRACK &&
+        abLoopTrackId == currentTrack?.id &&
+        abLoopEndMs > abLoopStartMs &&
+        abLoopStartMs >= 0L
 
 /**
  * Binds to [PlaybackService] through a [MediaController] and mirrors the real player state
@@ -97,6 +110,32 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             preferences.lastPlayedPositionMs.collect { position ->
                 _state.update { it.copy(lastPlayedPositionMs = position) }
+            }
+        }
+        viewModelScope.launch {
+            preferences.abLoop.collect { loop ->
+                _state.update {
+                    it.copy(
+                        abLoopTrackId = loop.trackId,
+                        abLoopStartMs = loop.startMs,
+                        abLoopEndMs = loop.endMs,
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            preferences.equalizerEnabled.collect { enabled ->
+                _state.update { it.copy(equalizerEnabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            val deadline = preferences.sleepTimerEndAtMs.first()
+            if (deadline <= 0L) {
+                _state.update { it.copy(sleepTimerRemainingMs = 0L) }
+            } else if (deadline > System.currentTimeMillis()) {
+                startSleepTimer(deadline)
+            } else {
+                preferences.setSleepTimerEndAtMs(0L)
             }
         }
         viewModelScope.launch {
@@ -172,6 +211,7 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun syncPosition(player: Player) {
+        if (enforceAbLoop(player)) return
         if (player.playbackState == Player.STATE_IDLE) return
         val duration = player.duration.knownDuration()
         _state.update { current ->
@@ -186,6 +226,22 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                 )
             }
         }
+    }
+
+    /**
+     * Rewinds to marker A whenever playback reaches B or the file ends while a loop is engaged.
+     * Returns `true` when a rewind happened so the caller skips the stale position snapshot.
+     */
+    private fun enforceAbLoop(player: Player): Boolean {
+        val snapshot = _state.value
+        if (!snapshot.isAbLoopEngaged) return false
+        val ended = player.playbackState == Player.STATE_ENDED
+        if (!ended && player.currentPosition < snapshot.abLoopEndMs) return false
+        player.seekTo(snapshot.abLoopStartMs)
+        if (ended) player.play()
+        lastPersistedPositionMs = -1L
+        _state.update { it.copy(currentPositionMs = snapshot.abLoopStartMs) }
+        return true
     }
 
     fun playFromQueue(tracks: List<AudioFile>, index: Int) {
@@ -284,18 +340,72 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         sleepTimerJob = null
         if (durationMs <= 0L) {
             _state.update { it.copy(sleepTimerRemainingMs = 0L) }
+            viewModelScope.launch { preferences.setSleepTimerEndAtMs(0L) }
             return
         }
-        _state.update { it.copy(sleepTimerRemainingMs = durationMs) }
-        sleepTimerJob = viewModelScope.launch {
-            var remaining = durationMs
-            while (remaining > 0L) {
-                delay(SLEEP_TICK_MS)
-                remaining = (remaining - SLEEP_TICK_MS).coerceAtLeast(0L)
-                _state.update { it.copy(sleepTimerRemainingMs = remaining) }
-            }
-            controller?.pause()
+        val deadline = System.currentTimeMillis() + durationMs
+        viewModelScope.launch { preferences.setSleepTimerEndAtMs(deadline) }
+        startSleepTimer(deadline)
+    }
+
+    /**
+     * Counts down against an absolute deadline so the timer keeps running across track switches,
+     * configuration changes and process restarts.
+     */
+    private fun startSleepTimer(deadlineMs: Long) {
+        sleepTimerJob?.cancel()
+        val remaining = (deadlineMs - System.currentTimeMillis()).coerceAtLeast(0L)
+        _state.update { it.copy(sleepTimerRemainingMs = remaining) }
+        if (remaining <= 0L) {
+            viewModelScope.launch { preferences.setSleepTimerEndAtMs(0L) }
+            return
         }
+        sleepTimerJob = viewModelScope.launch {
+            var left = remaining
+            while (isActive && left > 0L) {
+                delay(SLEEP_TICK_MS)
+                left = (deadlineMs - System.currentTimeMillis()).coerceAtLeast(0L)
+                _state.update { it.copy(sleepTimerRemainingMs = left) }
+            }
+            if (isActive) {
+                controller?.pause()
+                preferences.setSleepTimerEndAtMs(0L)
+            }
+        }
+    }
+
+    /** Cycles marker A, then marker B, then off for the active track and persists every step. */
+    fun cycleAbLoop() {
+        val snapshot = _state.value
+        val track = snapshot.currentTrack ?: return
+        when {
+            snapshot.isAbLoopEngaged -> clearAbLoop()
+
+            snapshot.abLoopTrackId == track.id && snapshot.abLoopStartMs >= 0L -> {
+                val end = snapshot.currentPositionMs
+                if (end - snapshot.abLoopStartMs < MIN_AB_SPAN_MS) return
+                viewModelScope.launch {
+                    preferences.setAbLoop(track.id, snapshot.abLoopStartMs, end)
+                }
+            }
+
+            else -> {
+                val start = snapshot.currentPositionMs
+                viewModelScope.launch {
+                    preferences.setAbLoop(track.id, start, NovaAbLoop.NO_AB_MARKER)
+                }
+            }
+        }
+    }
+
+    fun clearAbLoop() {
+        viewModelScope.launch { preferences.clearAbLoop() }
+    }
+
+    /** Equalizer hook: persisted so the effect choice survives restarts and track switches. */
+    fun setEqualizerEnabled(enabled: Boolean) {
+        _state.update { it.copy(equalizerEnabled = enabled) }
+        viewModelScope.launch { preferences.setEqualizerEnabled(enabled) }
     }
 
     fun toggleFavorite(trackId: Long) {
@@ -420,6 +530,7 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         const val POSITION_PERSIST_INTERVAL_MS = 5000L
         const val SLEEP_TICK_MS = 1000L
         const val PREVIOUS_RESTART_THRESHOLD_MS = 3000L
+        const val MIN_AB_SPAN_MS = 1000L
         const val MIN_SPEED = 0.5f
         const val MAX_SPEED = 2.0f
     }
