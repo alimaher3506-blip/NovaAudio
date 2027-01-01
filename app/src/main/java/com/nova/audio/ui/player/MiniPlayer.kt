@@ -73,10 +73,9 @@ import androidx.compose.ui.unit.sp
 import com.nova.audio.data.AudioFile
 import com.nova.audio.playback.PlaybackState
 import com.nova.audio.ui.library.TrackArtworkView
+import com.nova.audio.ui.library.displayArtistLabel
 import com.nova.audio.ui.theme.NovaTextPrimary
 import com.nova.audio.ui.theme.NovaTextSecondary
-
-private const val AUDIO_FILE_SUBTITLE = "ملف صوتي"
 
 /** Vibrant ruby red used for every favorited heart in the app. */
 internal val NovaFavoriteRed = Color(0xFFFF3B5C)
@@ -85,17 +84,23 @@ internal val NovaFavoriteRed = Color(0xFFFF3B5C)
 internal val NovaAccentEmerald = Color(0xFF2CE6B8)
 internal val NovaAccentAmber = Color(0xFFF5C451)
 
-/** Deep obsidian-navy player backdrop: the mini player never borrows the library theme. */
-private val PLAYER_NAVY_TOP = Color(0xFF0B1016)
-private val PLAYER_NAVY_BOTTOM = Color(0xFF121A24)
+/** Luminous slate capsule: lighter at the top so the glass rim reads against any library theme. */
+private val MINI_PLAYER_SURFACE_TOP = Color(0xFF242E3D)
+private val MINI_PLAYER_SURFACE_BOTTOM = Color(0xFF1C2533)
 
-private val MINI_PLAYER_BORDER = Color(0x28FFFFFF)
+/** Emerald-to-white-to-amber rim that traces the capsule at 1.dp. */
+private val MiniPlayerBorderBrush = Brush.linearGradient(
+    colors = listOf(
+        Color(0x662CE6B8),
+        Color(0x40FFFFFF),
+        Color(0x55F5C451),
+    ),
+)
 
 private val BEAM_TRACK = Color(0x1FFFFFFF)
 
-/** Signature deep obsidian-navy gradient shared with the full player. */
 private val MiniPlayerBackdrop = Brush.verticalGradient(
-    colors = listOf(PLAYER_NAVY_TOP, PLAYER_NAVY_BOTTOM),
+    colors = listOf(MINI_PLAYER_SURFACE_TOP, MINI_PLAYER_SURFACE_BOTTOM),
 )
 
 private val BAR_HEIGHT = 76.dp
@@ -136,7 +141,7 @@ fun MiniPlayer(
         0f
     }
     val isFavorite = track.id in state.favoriteIds
-    val subtitle = track.artist.takeIf { it.isNotBlank() } ?: AUDIO_FILE_SUBTITLE
+    val subtitle = displayArtistLabel(track.artist)
 
     var isExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -153,10 +158,10 @@ fun MiniPlayer(
             .fillMaxWidth()
             .animateContentSize(animationSpec = tween(durationMillis = 240))
             .height(if (isExpanded) QUARTER_HEIGHT else BAR_HEIGHT)
-            .shadow(elevation = 20.dp, shape = shape)
+            .shadow(elevation = 16.dp, shape = shape)
             .clip(shape)
             .background(MiniPlayerBackdrop)
-            .border(BorderStroke(1.dp, MINI_PLAYER_BORDER), shape)
+            .border(BorderStroke(1.dp, MiniPlayerBorderBrush), shape)
             .combinedClickable(
                 onClick = { isExpanded = !isExpanded },
                 onDoubleClick = {
