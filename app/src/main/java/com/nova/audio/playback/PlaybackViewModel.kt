@@ -37,6 +37,9 @@ data class PlaybackState(
     val playbackSpeed: Float = 1f,
     val favoriteIds: Set<Long> = emptySet(),
     val sleepTimerRemainingMs: Long = 0L,
+    val recentTrackIds: List<Long> = emptyList(),
+    val lastPlayedTrackId: Long = -1L,
+    val lastPlayedPositionMs: Long = 0L,
 )
 
 /**
@@ -54,6 +57,8 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var sleepTimerJob: Job? = null
     private var autoPlayNext = true
+    private var recordedTrackId: Long? = null
+    private var lastPersistedPositionMs = -1L
 
     private val playerListener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -80,9 +85,33 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
             }
         }
         viewModelScope.launch {
+            preferences.recentTrackIds.collect { ids ->
+                _state.update { it.copy(recentTrackIds = ids) }
+            }
+        }
+        viewModelScope.launch {
+            preferences.lastPlayedTrackId.collect { id ->
+                _state.update { it.copy(lastPlayedTrackId = id) }
+            }
+        }
+        viewModelScope.launch {
+            preferences.lastPlayedPositionMs.collect { position ->
+                _state.update { it.copy(lastPlayedPositionMs = position) }
+            }
+        }
+        viewModelScope.launch {
             while (isActive) {
                 controller?.let(::syncPosition)
                 delay(POSITION_TICK_MS)
+            }
+        }
+        viewModelScope.launch {
+            while (isActive) {
+                delay(POSITION_PERSIST_INTERVAL_MS)
+                val snapshot = _state.value
+                if (snapshot.isPlaying && snapshot.currentTrack != null) {
+                    persistPosition(snapshot.currentPositionMs)
+                }
             }
         }
     }
@@ -107,8 +136,8 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     private fun syncFromPlayer(player: Player) {
         val index = player.currentMediaItemIndex
         val duration = player.duration.knownDuration()
+        val track = _state.value.queue.getOrNull(index)
         _state.update { current ->
-            val track = current.queue.getOrNull(index)
             current.copy(
                 currentIndex = if (track == null) -1 else index,
                 currentTrack = track,
@@ -121,6 +150,25 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                 playbackSpeed = player.playbackParameters.speed,
             )
         }
+        track?.let(::recordPlayedTrack)
+        if (!player.isPlaying && track != null) {
+            persistPosition(player.currentPosition)
+        }
+    }
+
+    private fun recordPlayedTrack(track: AudioFile) {
+        if (recordedTrackId == track.id) return
+        recordedTrackId = track.id
+        lastPersistedPositionMs = -1L
+        viewModelScope.launch { preferences.recordPlayedTrack(track.id) }
+    }
+
+    private fun persistPosition(positionMs: Long) {
+        if (_state.value.currentTrack == null) return
+        val bounded = positionMs.coerceAtLeast(0L)
+        if (bounded == lastPersistedPositionMs) return
+        lastPersistedPositionMs = bounded
+        viewModelScope.launch { preferences.setLastPlayedPositionMs(bounded) }
     }
 
     private fun syncPosition(player: Player) {
@@ -369,6 +417,7 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
 
     private companion object {
         const val POSITION_TICK_MS = 500L
+        const val POSITION_PERSIST_INTERVAL_MS = 5000L
         const val SLEEP_TICK_MS = 1000L
         const val PREVIOUS_RESTART_THRESHOLD_MS = 3000L
         const val MIN_SPEED = 0.5f

@@ -59,6 +59,19 @@ sealed interface RenameResult {
     data class Failed(val message: String) : RenameResult
 }
 
+/** Sort orders offered by the library sort sheet; [key] is persisted verbatim in DataStore. */
+internal enum class NovaSortMode(val key: String, val label: String) {
+    NAME_ASC("NAME_ASC", "الاسم"),
+    ARTIST_ASC("ARTIST_ASC", "الفنان"),
+    DURATION_ASC("DURATION_ASC", "المدة"),
+    RECENT_DESC("RECENT_DESC", "الأحدث"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): NovaSortMode = entries.firstOrNull { it.key == key } ?: NAME_ASC
+    }
+}
+
 /** Everything the properties sheet needs, resolved off the main thread. */
 data class TrackProperties(
     val fileName: String,
@@ -102,7 +115,35 @@ class LibraryViewModel(application: Application) : AndroidViewModel(application)
         initialValue = NovaUiPreferences(),
     )
 
+    /** Persisted library sort order, stored as the [NovaSortMode] key. */
+    val sortOption: StateFlow<String> = userPreferences.sortOption.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = NovaSortMode.NAME_ASC.key,
+    )
+
     private var hasLoadedOnce = false
+
+    fun setSortOption(option: String) {
+        viewModelScope.launch { userPreferences.setSortOption(option) }
+    }
+
+    fun createPlaylist(name: String) {
+        viewModelScope.launch { userPreferences.createPlaylist(name) }
+    }
+
+    fun renamePlaylist(oldName: String, newName: String) {
+        viewModelScope.launch { userPreferences.renamePlaylist(oldName, newName) }
+    }
+
+    fun deletePlaylist(name: String) {
+        viewModelScope.launch { userPreferences.deletePlaylist(name) }
+    }
+
+    /** Writes the live playback offset so a cold start can resume where the user stopped. */
+    fun persistPlaybackPosition(positionMs: Long) {
+        viewModelScope.launch { userPreferences.setLastPlayedPositionMs(positionMs) }
+    }
 
     fun loadLibrary(force: Boolean = false, shortAudioOverride: Boolean? = null) {
         if (hasLoadedOnce && !force) return
