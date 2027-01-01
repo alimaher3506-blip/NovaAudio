@@ -20,6 +20,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -29,6 +30,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -38,6 +40,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,6 +52,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -58,20 +63,23 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.QueuePlayNext
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material3.AlertDialog
@@ -80,6 +88,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -92,6 +101,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -102,19 +112,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -122,6 +135,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -133,33 +147,8 @@ import com.nova.audio.R
 import com.nova.audio.data.AudioFile
 import com.nova.audio.playback.PlaybackState
 import com.nova.audio.ui.player.MiniPlayer
-import com.nova.audio.ui.player.NovaFavoriteRed
 import com.nova.audio.ui.player.PlaybackActions
-import com.nova.audio.ui.player.formatPlaybackTime
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import java.io.ByteArrayInputStream
-import java.io.InputStream
-
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
-import com.nova.audio.data.NovaTabKeys
 import com.nova.audio.ui.theme.LocalNovaTheme
-import com.nova.audio.ui.theme.NovaHeaderPill
-import com.nova.audio.ui.theme.NovaMultiSelectBar
 import com.nova.audio.ui.theme.NovaPillSelected
 import com.nova.audio.ui.theme.NovaPillText
 import com.nova.audio.ui.theme.NovaPillUnselected
@@ -170,6 +159,32 @@ import com.nova.audio.ui.theme.NovaTextPrimary
 import com.nova.audio.ui.theme.NovaTextSecondary
 import com.nova.audio.ui.theme.NovaTheme
 import com.nova.audio.ui.theme.novaThemeBrush
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
+import java.io.InputStream
+
+private const val PILL_ALL = "all"
+private const val PILL_FAVORITES = "favorites"
+private const val PILL_RECENT = "recent"
+private const val PILL_FOLDERS = "folders"
+private const val PILL_PLAYLIST_PREFIX = "playlist:"
+
+private const val RESUME_FLASH_MS = 750L
+private const val RESUME_TAIL_GUARD_MS = 1500L
+
+private val RubyRed = Color(0xFFFF3B5C)
+private val FrostedGlass = Color(0x2B000000)
+private val FrostedBorder = Color(0x24FFFFFF)
+private val HeaderGlass = Color(0x2E000000)
+private val HeaderBorder = Color(0x22FFFFFF)
+private val ObsidianBar = Color(0xFF0E1015)
+
+private fun playlistPillKey(name: String): String = "$PILL_PLAYLIST_PREFIX$name"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -185,86 +200,119 @@ fun LibraryScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val propertiesSheetState = rememberModalBottomSheetState()
+    val trackMenuSheetState = rememberModalBottomSheetState()
+    val sortSheetState = rememberModalBottomSheetState()
     val theme = LocalNovaTheme.current
+    val opaqueSheetColor = remember(theme) {
+        lerp(theme.bottomColor, Color(0xFF111318), 0.86f).copy(alpha = 1f)
+    }
 
     val uiState by libraryViewModel.uiState.collectAsStateWithLifecycle()
     val selectedIds by libraryViewModel.selectedTrackIds.collectAsStateWithLifecycle()
     val playlists by libraryViewModel.playlists.collectAsStateWithLifecycle()
     val playlistTracks by libraryViewModel.playlistTracks.collectAsStateWithLifecycle()
-    val preferences by libraryViewModel.preferences.collectAsStateWithLifecycle()
+    val sortOption by libraryViewModel.sortOption.collectAsStateWithLifecycle()
 
     var hasPermission by remember { mutableStateOf(context.hasAudioAccess()) }
     var permissionDenied by remember { mutableStateOf(false) }
 
     var showRenameDialog by remember { mutableStateOf(false) }
-    var showPlaylistDialog by remember { mutableStateOf(false) }
+    var showAddToPlaylistDialog by remember { mutableStateOf(false) }
+    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var playlistDialogTargets by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var showPropertiesFor by remember { mutableStateOf<AudioFile?>(null) }
     var pendingDeleteIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var pendingDeletedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var pendingRename by remember { mutableStateOf<Pair<AudioFile, String>?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var searchExpanded by rememberSaveable { mutableStateOf(false) }
-    var sortMode by rememberSaveable { mutableStateOf(NovaSortMode.TITLE) }
-
-    var activeTab by rememberSaveable { mutableStateOf(NovaTabKeys.ALL) }
-    var openPlaylist by rememberSaveable { mutableStateOf<String?>(null) }
-    var openCollection by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedPill by rememberSaveable { mutableStateOf(PILL_ALL) }
     var openFolder by rememberSaveable { mutableStateOf<String?>(null) }
+    var showSortSheet by remember { mutableStateOf(false) }
+    var trackMenuFor by remember { mutableStateOf<AudioFile?>(null) }
+    var playlistMenuFor by remember { mutableStateOf<String?>(null) }
+    var renamePlaylistFor by remember { mutableStateOf<String?>(null) }
+    var deletePlaylistFor by remember { mutableStateOf<String?>(null) }
+    var resumeFlashVisible by remember { mutableStateOf(false) }
+    var resumeFlashPlaying by remember { mutableStateOf(false) }
+    var resumeFlashToken by remember { mutableStateOf(0) }
 
+    val sortMode = remember(sortOption) { NovaSortMode.fromKey(sortOption) }
     val libraryTracks = (uiState as? LibraryUiState.Ready)?.tracks.orEmpty()
     val readyTracks = remember(libraryTracks, sortMode) {
         when (sortMode) {
-            NovaSortMode.TITLE -> libraryTracks.sortedBy { it.title.lowercase() }
-            NovaSortMode.ARTIST -> libraryTracks.sortedWith(
+            NovaSortMode.NAME_ASC -> libraryTracks.sortedBy { it.title.lowercase() }
+            NovaSortMode.ARTIST_ASC -> libraryTracks.sortedWith(
                 compareBy({ it.artist.lowercase() }, { it.title.lowercase() }),
             )
 
-            NovaSortMode.DURATION -> libraryTracks.sortedBy { it.durationMs }
-            NovaSortMode.RECENT -> libraryTracks.sortedByDescending { it.id }
+            NovaSortMode.DURATION_ASC -> libraryTracks.sortedBy { it.durationMs }
+            NovaSortMode.RECENT_DESC -> libraryTracks.sortedByDescending { it.id }
         }
     }
-    val searchTerm = searchQuery.trim()
-    val visibleTracks = remember(readyTracks, searchTerm) {
-        if (searchTerm.isEmpty()) readyTracks else readyTracks.filter { it.matchesSearch(searchTerm) }
+
+    val activePlaylistName = remember(selectedPill) {
+        selectedPill
+            .takeIf { it.startsWith(PILL_PLAYLIST_PREFIX) }
+            ?.removePrefix(PILL_PLAYLIST_PREFIX)
     }
-    val visibleTabs = remember(preferences.tabOrder, preferences.hiddenTabs) {
-        preferences.tabOrder.filterNot { it in preferences.hiddenTabs }
-    }
-    val selectedTab = visibleTabs.firstOrNull { it == activeTab }
-        ?: visibleTabs.firstOrNull()
-        ?: NovaTabKeys.ALL
     val favorites = remember(readyTracks, playback.favoriteIds) {
         readyTracks.filter { it.id in playback.favoriteIds }
     }
-    val albumGroups = remember(readyTracks) {
-        readyTracks.groupBy { it.album.trim().ifBlank { UNKNOWN_ALBUM } }
+    val recentTracks = remember(readyTracks, playback.recentTrackIds) {
+        val byId = readyTracks.associateBy { it.id }
+        playback.recentTrackIds.mapNotNull { byId[it] }
     }
     val folderGroups = remember(readyTracks) {
         readyTracks.groupBy { it.folder.trim().ifBlank { UNKNOWN_FOLDER } }
     }
+    val filteredTracks = remember(readyTracks, selectedPill, favorites, recentTracks, playlistTracks) {
+        when {
+            activePlaylistName != null -> {
+                val ids = playlistTracks[activePlaylistName.lowercase()].orEmpty()
+                readyTracks.filter { it.id in ids }
+            }
 
-    LaunchedEffect(selectedTab) {
-        openPlaylist = null
-        openCollection = null
+            selectedPill == PILL_FAVORITES -> favorites
+            selectedPill == PILL_RECENT -> recentTracks
+            else -> readyTracks
+        }
+    }
+    val searchTerm = searchQuery.trim()
+    val visibleTracks = remember(filteredTracks, searchTerm) {
+        if (searchTerm.isEmpty()) {
+            filteredTracks
+        } else {
+            filteredTracks.filter { it.matchesSearch(searchTerm) }
+        }
+    }
+
+    val resumeTrack = playback.currentTrack
+        ?: libraryTracks.firstOrNull { it.id == playback.lastPlayedTrackId }
+    val resumeIsLive = playback.currentTrack != null
+
+    val isSelectionMode = selectedIds.isNotEmpty()
+    val allSelected = visibleTracks.isNotEmpty() && visibleTracks.all { it.id in selectedIds }
+    val miniPlayerVisible = playback.currentTrack != null
+
+    LaunchedEffect(selectedPill) {
         openFolder = null
     }
 
-    val searchActive = searchTerm.isNotEmpty() &&
-        (selectedTab == NovaTabKeys.ALL || selectedTab == NovaTabKeys.FAVORITES)
-    val selectionPool = when {
-        searchActive -> visibleTracks
-        selectedTab == NovaTabKeys.FAVORITES -> favorites
-        else -> readyTracks
+    LaunchedEffect(resumeFlashToken) {
+        if (resumeFlashToken == 0) return@LaunchedEffect
+        resumeFlashVisible = true
+        delay(RESUME_FLASH_MS)
+        resumeFlashVisible = false
     }
-    val selectedTracks = remember(readyTracks, selectedIds) {
-        readyTracks.filter { it.id in selectedIds }
-    }
-    val isSelectionMode = selectedIds.isNotEmpty()
-    val allSelected = selectionPool.isNotEmpty() && selectionPool.all { it.id in selectedIds }
-    val miniPlayerVisible = playback.currentTrack != null
 
     val showMessage: (String) -> Unit = { message ->
         scope.launch { snackbarHostState.showSnackbar(message) }
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (playback.currentTrack != null) {
+            libraryViewModel.persistPlaybackPosition(playback.currentPositionMs)
+        }
     }
 
     val handleLongPress: (AudioFile) -> Unit = { track ->
@@ -278,9 +326,7 @@ fun LibraryScreen(
     val handleFavoriteToggle: (AudioFile) -> Unit = { track ->
         val wasFavorite = track.id in playback.favoriteIds
         actions.onToggleFavorite(track.id)
-        showMessage(
-            if (wasFavorite) "تمت الإزالة من المفضلة" else "تمت الإضافة إلى المفضلة",
-        )
+        showMessage(if (wasFavorite) "تمت الإزالة من المفضلة" else "تمت الإضافة إلى المفضلة")
     }
     val handleShare: (AudioFile) -> Unit = { track ->
         if (!shareTracks(context, listOf(track))) showMessage("تعذر فتح المشاركة")
@@ -288,10 +334,6 @@ fun LibraryScreen(
     val handlePlayNext: (AudioFile) -> Unit = { track ->
         actions.onPlayTracksNext(listOf(track))
         showMessage("سيتم التشغيل بعد الملف الحالي")
-    }
-    val handleSelect: (AudioFile) -> Unit = { track ->
-        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-        libraryViewModel.selectOnly(track.id)
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -359,8 +401,7 @@ fun LibraryScreen(
         }
     }
 
-    val requestDelete: () -> Unit = {
-        val ids = selectedIds
+    val requestDelete: (Set<Long>) -> Unit = { ids ->
         if (ids.isNotEmpty()) {
             scope.launch {
                 when (val outcome = libraryViewModel.deleteTracks(ids, approved = false)) {
@@ -392,7 +433,8 @@ fun LibraryScreen(
         pendingRename = null
         if (result.resultCode == Activity.RESULT_OK && pending != null) {
             scope.launch {
-                when (val outcome = libraryViewModel.renameTrack(pending.first, pending.second, approved = true)) {
+                val outcome = libraryViewModel.renameTrack(pending.first, pending.second, approved = true)
+                when (outcome) {
                     is RenameResult.Completed -> finishCompletedRename(outcome.displayName)
                     is RenameResult.Failed -> showMessage(outcome.message)
                     is RenameResult.NeedsConsent -> showMessage("تعذر إعادة التسمية")
@@ -419,6 +461,38 @@ fun LibraryScreen(
         }
     }
 
+    val selectedTracks = remember(readyTracks, selectedIds) {
+        readyTracks.filter { it.id in selectedIds }
+    }
+
+    val handleResumeTap: () -> Unit = {
+        val track = resumeTrack
+        when {
+            track == null -> onOpenNowPlaying()
+
+            playback.currentTrack?.id == track.id -> {
+                resumeFlashPlaying = playback.isPlaying
+                resumeFlashToken += 1
+                actions.onTogglePlayPause()
+            }
+
+            else -> {
+                val index = readyTracks.indexOfFirst { it.id == track.id }
+                if (index >= 0) {
+                    val savedPosition = playback.lastPlayedPositionMs.coerceAtMost(
+                        (track.durationMs - RESUME_TAIL_GUARD_MS).coerceAtLeast(0L),
+                    )
+                    resumeFlashPlaying = false
+                    resumeFlashToken += 1
+                    actions.onTrackSelected(readyTracks, index)
+                    if (savedPosition > 0L) actions.onSeek(savedPosition)
+                } else {
+                    onOpenNowPlaying()
+                }
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -438,54 +512,48 @@ fun LibraryScreen(
                         if (allSelected) {
                             libraryViewModel.clearSelection()
                         } else {
-                            libraryViewModel.selectAll(selectionPool)
+                            libraryViewModel.selectAll(visibleTracks)
                         }
                     },
                     onClose = { libraryViewModel.clearSelection() },
                 )
             } else {
-                LibraryTopBar(
-                    sortMode = sortMode,
-                    onSortSelected = { sortMode = it },
-                    onToggleSearch = {
-                        searchExpanded = !searchExpanded
-                        if (!searchExpanded) searchQuery = ""
+                LibraryTopBar(onOpenSettings = onOpenSettings)
+                Spacer(Modifier.height(10.dp))
+                LibraryBentoRow(
+                    favoritesActive = selectedPill == PILL_FAVORITES,
+                    recentActive = selectedPill == PILL_RECENT,
+                    resumeTrack = resumeTrack,
+                    resumeIsLive = resumeIsLive,
+                    flashVisible = resumeFlashVisible,
+                    flashPlaying = resumeFlashPlaying,
+                    onToggleFavorites = {
+                        selectedPill = if (selectedPill == PILL_FAVORITES) PILL_ALL else PILL_FAVORITES
                     },
-                    searchActive = searchExpanded,
-                    onOpenSettings = onOpenSettings,
+                    onToggleRecent = {
+                        selectedPill = if (selectedPill == PILL_RECENT) PILL_ALL else PILL_RECENT
+                    },
+                    onResumeTap = handleResumeTap,
+                    onResumeLongPress = onOpenNowPlaying,
                 )
-                AnimatedVisibility(
-                    visible = searchExpanded,
-                    enter = fadeIn(tween(180)),
-                    exit = fadeOut(tween(140)),
-                ) {
-                    LibrarySearchPill(
-                        query = searchQuery,
-                        onQueryChange = { value ->
-                            searchQuery = value
-                            if (value.isNotBlank()) activeTab = NovaTabKeys.ALL
-                        },
-                        resultCount = visibleTracks.size,
-                    )
-                }
-                if (hasPermission && !searchExpanded && searchTerm.isEmpty() &&
-                    playback.currentTrack != null
-                ) {
-                    Spacer(Modifier.height(8.dp))
-                    SpotlightResumeCard(
-                        playback = playback,
-                        onTogglePlayPause = actions.onTogglePlayPause,
-                        onOpen = onOpenNowPlaying,
-                    )
-                }
-                if (hasPermission && readyTracks.isNotEmpty()) {
-                    Spacer(Modifier.height(6.dp))
-                    LibraryTabBar(
-                        tabs = visibleTabs,
-                        selected = selectedTab,
-                        onSelect = { activeTab = it },
-                    )
-                }
+                Spacer(Modifier.height(10.dp))
+                LibrarySearchSortRow(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    totalCount = readyTracks.size,
+                    onSortClick = { showSortSheet = true },
+                )
+                Spacer(Modifier.height(8.dp))
+                LibraryFilterPills(
+                    playlists = playlists,
+                    selectedPill = selectedPill,
+                    onSelectAll = { selectedPill = PILL_ALL },
+                    onSelectPlaylist = { name -> selectedPill = playlistPillKey(name) },
+                    onPlaylistLongPress = { name -> playlistMenuFor = name },
+                    onCreatePlaylist = { showCreatePlaylistDialog = true },
+                    onSelectFolders = { selectedPill = PILL_FOLDERS },
+                )
+                Spacer(Modifier.height(4.dp))
             }
 
             Box(
@@ -511,48 +579,37 @@ fun LibraryScreen(
                             onAction = { libraryViewModel.loadLibrary(force = true) },
                         )
 
-                        is LibraryUiState.Ready -> LibraryTabContent(
+                        is LibraryUiState.Ready -> LibraryBody(
                             tracks = readyTracks,
                             visibleTracks = visibleTracks,
                             searchTerm = searchTerm,
-                            selectedTab = selectedTab,
-                            playback = playback,
+                            selectedPill = selectedPill,
+                            activePlaylistName = activePlaylistName,
+                            folderGroups = folderGroups,
+                            openFolder = openFolder,
+                            onOpenFolder = { openFolder = it },
+                            currentTrackId = playback.currentTrack?.id,
+                            isPlaying = playback.isPlaying,
+                            favoriteIds = playback.favoriteIds,
                             selectedIds = selectedIds,
                             isSelectionMode = isSelectionMode,
                             bottomPadding = when {
-                                isSelectionMode && miniPlayerVisible -> 152.dp
-                                isSelectionMode -> 80.dp
+                                isSelectionMode -> 176.dp
                                 miniPlayerVisible -> 96.dp
                                 else -> 24.dp
                             },
-                            favorites = favorites,
-                            albumGroups = albumGroups,
-                            folderGroups = folderGroups,
-                            playlists = playlists,
-                            playlistTracks = playlistTracks,
-                            openPlaylist = openPlaylist,
-                            openCollection = openCollection,
-                            openFolder = openFolder,
-                            onOpenPlaylist = { openPlaylist = it },
-                            onOpenCollection = { openCollection = it },
-                            onOpenFolder = { openFolder = it },
-                            onCreatePlaylist = { showPlaylistDialog = true },
                             onClearSearch = { searchQuery = "" },
                             onRefresh = { libraryViewModel.loadLibrary(force = true) },
-                            onPlayIndex = { list, index -> actions.onTrackSelected(list, index) },
-                            onTrackClick = { list, index, track ->
+                            onTrackClick = { index, track ->
                                 if (isSelectionMode) {
                                     libraryViewModel.toggleSelection(track.id)
                                 } else {
-                                    actions.onTrackSelected(list, index)
+                                    actions.onTrackSelected(visibleTracks, index)
                                 }
                             },
                             onLongPress = handleLongPress,
                             onToggleFavorite = handleFavoriteToggle,
-                            onPlayNext = handlePlayNext,
-                            onShare = handleShare,
-                            onProperties = { track -> showPropertiesFor = track },
-                            onSelect = handleSelect,
+                            onOpenMenu = { track -> trackMenuFor = track },
                         )
                     }
                 }
@@ -584,16 +641,12 @@ fun LibraryScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(
-                    start = 16.dp,
-                    end = 16.dp,
-                    bottom = if (miniPlayerVisible) 88.dp else 16.dp,
-                ),
+                .padding(start = 16.dp, end = 16.dp, bottom = 104.dp),
         ) {
             MultiSelectActionBar(
                 renameEnabled = selectedIds.size == 1,
                 propertiesEnabled = selectedIds.size == 1,
-                onDelete = requestDelete,
+                onDelete = { requestDelete(selectedIds) },
                 onShare = {
                     if (!shareTracks(context, selectedTracks)) {
                         showMessage("تعذر فتح المشاركة")
@@ -607,7 +660,10 @@ fun LibraryScreen(
                     libraryViewModel.clearSelection()
                     showMessage("تمت الإضافة إلى المفضلة")
                 },
-                onAddToPlaylist = { showPlaylistDialog = true },
+                onAddToPlaylist = {
+                    playlistDialogTargets = selectedIds
+                    showAddToPlaylistDialog = true
+                },
                 onPlayNext = {
                     actions.onPlayTracksNext(selectedTracks)
                     libraryViewModel.clearSelection()
@@ -626,12 +682,133 @@ fun LibraryScreen(
                 .navigationBarsPadding()
                 .padding(
                     bottom = when {
-                        isSelectionMode -> 76.dp
-                        miniPlayerVisible -> 80.dp
+                        isSelectionMode -> 176.dp
+                        miniPlayerVisible -> 96.dp
                         else -> 12.dp
                     },
                 ),
         )
+    }
+
+    val menuTrack = trackMenuFor
+    if (menuTrack != null) {
+        ModalBottomSheet(
+            onDismissRequest = { trackMenuFor = null },
+            sheetState = trackMenuSheetState,
+            containerColor = opaqueSheetColor,
+            contentColor = Color.White,
+            scrimColor = Color(0xD9000000),
+            dragHandle = { SheetDragHandle() },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp),
+            ) {
+                OpaqueMenuAction(
+                    icon = Icons.Default.Close,
+                    label = "إلغاء",
+                    tint = RubyRed,
+                    onClick = { trackMenuFor = null },
+                )
+                OpaqueMenuAction(
+                    icon = Icons.Default.QueuePlayNext,
+                    label = "قائمة تشغيل التالي",
+                    onClick = {
+                        trackMenuFor = null
+                        handlePlayNext(menuTrack)
+                    },
+                )
+                OpaqueMenuAction(
+                    icon = Icons.Default.PlaylistAdd,
+                    label = "إضافة إلى قائمة انتظار التشغيل",
+                    onClick = {
+                        trackMenuFor = null
+                        actions.onPlayTracksNext(listOf(menuTrack))
+                        showMessage("تمت الإضافة إلى قائمة الانتظار")
+                    },
+                )
+                OpaqueMenuAction(
+                    icon = Icons.Default.PlaylistAdd,
+                    label = "إضافة إلى قائمة التشغيل",
+                    onClick = {
+                        trackMenuFor = null
+                        playlistDialogTargets = setOf(menuTrack.id)
+                        showAddToPlaylistDialog = true
+                    },
+                )
+                OpaqueMenuAction(
+                    icon = Icons.Default.Info,
+                    label = "معلومات الملف",
+                    onClick = {
+                        trackMenuFor = null
+                        showPropertiesFor = menuTrack
+                    },
+                )
+                OpaqueMenuAction(
+                    icon = Icons.Default.Share,
+                    label = "مشاركة الملف",
+                    onClick = {
+                        trackMenuFor = null
+                        handleShare(menuTrack)
+                    },
+                )
+                OpaqueMenuAction(
+                    icon = Icons.Default.Delete,
+                    label = "حذف",
+                    onClick = {
+                        trackMenuFor = null
+                        requestDelete(setOf(menuTrack.id))
+                    },
+                )
+            }
+        }
+    }
+
+    if (showSortSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showSortSheet = false },
+            sheetState = sortSheetState,
+            containerColor = opaqueSheetColor,
+            contentColor = Color.White,
+            scrimColor = Color(0xD9000000),
+            dragHandle = { SheetDragHandle() },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp),
+            ) {
+                NovaSortMode.entries.forEach { mode ->
+                    OpaqueMenuAction(
+                        icon = if (mode == sortMode) Icons.Default.Check else Icons.Default.Sort,
+                        label = mode.label,
+                        onClick = {
+                            libraryViewModel.setSortOption(mode.key)
+                            showSortSheet = false
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    val propertiesTrack = showPropertiesFor
+    if (propertiesTrack != null) {
+        ModalBottomSheet(
+            onDismissRequest = { showPropertiesFor = null },
+            sheetState = propertiesSheetState,
+            containerColor = opaqueSheetColor,
+            contentColor = Color.White,
+            dragHandle = { SheetDragHandle() },
+        ) {
+            TrackPropertiesContent(
+                track = propertiesTrack,
+                loadProperties = libraryViewModel::loadProperties,
+            )
+        }
     }
 
     if (showRenameDialog && selectedTracks.size == 1) {
@@ -669,10 +846,49 @@ fun LibraryScreen(
         )
     }
 
-    if (showPlaylistDialog) {
+    if (showCreatePlaylistDialog) {
         var newPlaylistName by remember { mutableStateOf("") }
         AlertDialog(
-            onDismissRequest = { showPlaylistDialog = false },
+            onDismissRequest = { showCreatePlaylistDialog = false },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(text = "قائمة تشغيل جديدة") },
+            text = {
+                OutlinedTextField(
+                    value = newPlaylistName,
+                    onValueChange = { newPlaylistName = it },
+                    singleLine = true,
+                    label = { Text(text = "اسم القائمة") },
+                    shape = RoundedCornerShape(14.dp),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = newPlaylistName.isNotBlank(),
+                    onClick = {
+                        val name = newPlaylistName.trim()
+                        if (name.isNotEmpty()) {
+                            libraryViewModel.createPlaylist(name)
+                            selectedPill = playlistPillKey(name)
+                            showCreatePlaylistDialog = false
+                            showMessage("تم إنشاء القائمة")
+                        }
+                    },
+                ) {
+                    Text(text = "إنشاء")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreatePlaylistDialog = false }) {
+                    Text(text = "إلغاء")
+                }
+            },
+        )
+    }
+
+    if (showAddToPlaylistDialog) {
+        var newPlaylistName by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddToPlaylistDialog = false },
             shape = RoundedCornerShape(24.dp),
             title = { Text(text = "إضافة إلى قائمة تشغيل") },
             text = {
@@ -694,8 +910,8 @@ fun LibraryScreen(
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable {
-                                        libraryViewModel.addTracksToPlaylist(name, selectedIds)
-                                        showPlaylistDialog = false
+                                        libraryViewModel.addTracksToPlaylist(name, playlistDialogTargets)
+                                        showAddToPlaylistDialog = false
                                         libraryViewModel.clearSelection()
                                         showMessage("تمت الإضافة إلى قائمة التشغيل")
                                     }
@@ -735,8 +951,8 @@ fun LibraryScreen(
                     onClick = {
                         val name = newPlaylistName.trim()
                         if (name.isNotEmpty()) {
-                            libraryViewModel.addTracksToPlaylist(name, selectedIds)
-                            showPlaylistDialog = false
+                            libraryViewModel.addTracksToPlaylist(name, playlistDialogTargets)
+                            showAddToPlaylistDialog = false
                             libraryViewModel.clearSelection()
                             showMessage("تم إنشاء القائمة")
                         }
@@ -746,25 +962,112 @@ fun LibraryScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showPlaylistDialog = false }) {
+                TextButton(onClick = { showAddToPlaylistDialog = false }) {
                     Text(text = "إلغاء")
                 }
             },
         )
     }
 
-    val propertiesTrack = showPropertiesFor
-    if (propertiesTrack != null) {
-        ModalBottomSheet(
-            onDismissRequest = { showPropertiesFor = null },
-            sheetState = propertiesSheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ) {
-            TrackPropertiesContent(
-                track = propertiesTrack,
-                loadProperties = libraryViewModel::loadProperties,
-            )
-        }
+    val playlistMenuName = playlistMenuFor
+    if (playlistMenuName != null) {
+        AlertDialog(
+            onDismissRequest = { playlistMenuFor = null },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(text = playlistMenuName) },
+            text = { Text(text = "اختر إجراءً لقائمة التشغيل") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        playlistMenuFor = null
+                        renamePlaylistFor = playlistMenuName
+                    },
+                ) {
+                    Text(text = "إعادة تسمية")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        playlistMenuFor = null
+                        deletePlaylistFor = playlistMenuName
+                    },
+                ) {
+                    Text(text = "حذف", color = RubyRed)
+                }
+            },
+        )
+    }
+
+    val renamePlaylistName = renamePlaylistFor
+    if (renamePlaylistName != null) {
+        var nameInput by remember(renamePlaylistName) { mutableStateOf(renamePlaylistName) }
+        AlertDialog(
+            onDismissRequest = { renamePlaylistFor = null },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(text = "إعادة تسمية قائمة التشغيل") },
+            text = {
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = { nameInput = it },
+                    singleLine = true,
+                    label = { Text(text = "اسم القائمة") },
+                    shape = RoundedCornerShape(14.dp),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = nameInput.isNotBlank(),
+                    onClick = {
+                        val updated = nameInput.trim()
+                        if (updated.isNotEmpty()) {
+                            libraryViewModel.renamePlaylist(renamePlaylistName, updated)
+                            if (selectedPill == playlistPillKey(renamePlaylistName)) {
+                                selectedPill = playlistPillKey(updated)
+                            }
+                            renamePlaylistFor = null
+                            showMessage("تمت إعادة التسمية")
+                        }
+                    },
+                ) {
+                    Text(text = "حفظ")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamePlaylistFor = null }) {
+                    Text(text = "إلغاء")
+                }
+            },
+        )
+    }
+
+    val deletePlaylistName = deletePlaylistFor
+    if (deletePlaylistName != null) {
+        AlertDialog(
+            onDismissRequest = { deletePlaylistFor = null },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(text = "حذف قائمة التشغيل") },
+            text = { Text(text = "سيتم حذف \"$deletePlaylistName\" دون حذف الملفات.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        libraryViewModel.deletePlaylist(deletePlaylistName)
+                        if (selectedPill == playlistPillKey(deletePlaylistName)) {
+                            selectedPill = PILL_ALL
+                        }
+                        deletePlaylistFor = null
+                        showMessage("تم حذف القائمة")
+                    },
+                ) {
+                    Text(text = "حذف", color = RubyRed)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletePlaylistFor = null }) {
+                    Text(text = "إلغاء")
+                }
+            },
+        )
     }
 }
 
@@ -805,6 +1108,7 @@ private fun SelectionTopBar(
     }
 }
 
+/** Floating 3D action capsule: opaque obsidian surface, luminous rim and deep shadow. */
 @Composable
 private fun MultiSelectActionBar(
     renameEnabled: Boolean,
@@ -821,16 +1125,16 @@ private fun MultiSelectActionBar(
 
     Surface(
         shape = CircleShape,
-        color = NovaMultiSelectBar,
-        shadowElevation = 16.dp,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+        color = ObsidianBar,
+        shadowElevation = 24.dp,
+        border = BorderStroke(1.5.dp, Color(0x4DFFFFFF)),
     ) {
         Row(
             modifier = Modifier
-                .height(48.dp)
-                .padding(horizontal = 8.dp),
+                .height(58.dp)
+                .padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             MultiSelectIcon(
                 icon = Icons.Default.Delete,
@@ -848,7 +1152,7 @@ private fun MultiSelectActionBar(
                 icon = Icons.Default.Favorite,
                 contentDescription = "إضافة إلى المفضلة",
                 enabled = true,
-                tint = NovaFavoriteRed,
+                tint = RubyRed,
                 onClick = onAddFavorite,
             )
             Box {
@@ -914,7 +1218,7 @@ private fun MultiSelectIcon(
 ) {
     Box(
         modifier = Modifier
-            .size(34.dp)
+            .size(42.dp)
             .clip(CircleShape)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
@@ -923,7 +1227,7 @@ private fun MultiSelectIcon(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = if (enabled) tint else tint.copy(alpha = 0.35f),
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(24.dp),
         )
     }
 }
@@ -958,6 +1262,57 @@ private fun NovaMenuItem(
     )
 }
 
+/** Large, high-contrast row used by the opaque track and sort sheets. */
+@Composable
+private fun OpaqueMenuAction(
+    icon: ImageVector,
+    label: String,
+    tint: Color = Color.White,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 22.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(22.dp),
+        )
+        Spacer(Modifier.width(16.dp))
+        Text(
+            text = label,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SheetDragHandle() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(38.dp)
+                .height(4.dp)
+                .clip(CircleShape)
+                .background(Color(0x59FFFFFF)),
+        )
+    }
+}
+
 @Composable
 private fun TrackPropertiesContent(
     track: AudioFile,
@@ -978,7 +1333,7 @@ private fun TrackPropertiesContent(
             text = "خصائص الملف",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = Color.White,
         )
         Spacer(Modifier.height(16.dp))
         val props = properties
@@ -1015,29 +1370,22 @@ private fun PropertyRow(label: String, value: String) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = NovaTextSecondary,
             modifier = Modifier.width(96.dp),
         )
         Spacer(Modifier.width(12.dp))
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = NovaTextPrimary,
             modifier = Modifier.weight(1f),
         )
     }
 }
 
-/** Slim floating header pill: wordmark on the right, white search/sort/settings actions left. */
+/** Slim floating header: wordmark capsule on the right, single frosted settings gear on the left. */
 @Composable
-private fun LibraryTopBar(
-    sortMode: NovaSortMode,
-    onSortSelected: (NovaSortMode) -> Unit,
-    onToggleSearch: () -> Unit,
-    searchActive: Boolean,
-    onOpenSettings: () -> Unit,
-) {
-    var sortExpanded by remember { mutableStateOf(false) }
+private fun LibraryTopBar(onOpenSettings: () -> Unit) {
     val accent = LocalNovaTheme.current.accent
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -1046,81 +1394,46 @@ private fun LibraryTopBar(
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp)
                 .padding(top = 6.dp)
-                .height(42.dp)
-                .clip(CircleShape)
-                .background(Color(0x38000000))
-                .border(BorderStroke(1.dp, Color(0x22FFFFFF)), CircleShape),
+                .height(42.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 16.dp, end = 8.dp),
+                    .height(42.dp)
+                    .clip(CircleShape)
+                    .background(HeaderGlass)
+                    .border(BorderStroke(1.dp, HeaderBorder), CircleShape)
+                    .padding(start = 14.dp, end = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 BrandGlowDot(accent = accent)
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = "Nova Player",
-                    fontSize = 18.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFAFFFFFF),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            HeaderIconButton(
-                icon = Icons.Default.Search,
-                contentDescription = "بحث",
-                active = searchActive,
-                onClick = onToggleSearch,
-            )
-            Box {
-                HeaderIconButton(
-                    icon = Icons.Default.Sort,
-                    contentDescription = "فرز",
-                    active = sortMode != NovaSortMode.TITLE,
-                    onClick = { sortExpanded = true },
+            Spacer(Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(HeaderGlass)
+                    .border(BorderStroke(1.dp, HeaderBorder), CircleShape)
+                    .clickable(onClick = onOpenSettings),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = "الإعدادات",
+                    tint = Color.White,
+                    modifier = Modifier.size(19.dp),
                 )
-                DropdownMenu(
-                    expanded = sortExpanded,
-                    onDismissRequest = { sortExpanded = false },
-                    shape = RoundedCornerShape(18.dp),
-                    containerColor = NovaPlayerChrome,
-                ) {
-                    NovaSortMode.values().forEach { mode ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = mode.label,
-                                    fontSize = 14.sp,
-                                    color = NovaTextPrimary,
-                                )
-                            },
-                            trailingIcon = {
-                                if (mode == sortMode) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(17.dp),
-                                    )
-                                }
-                            },
-                            onClick = {
-                                sortExpanded = false
-                                onSortSelected(mode)
-                            },
-                        )
-                    }
-                }
             }
-            HeaderIconButton(
-                icon = Icons.Default.Settings,
-                contentDescription = "الإعدادات",
-                onClick = onOpenSettings,
-            )
-            Spacer(Modifier.width(4.dp))
         }
     }
 }
@@ -1147,301 +1460,409 @@ private fun BrandGlowDot(accent: Color) {
     }
 }
 
+/** Right-to-left 3-square bento row: favorites, history and the interactive resume tile. */
 @Composable
-private fun HeaderIconButton(
-    icon: ImageVector,
-    contentDescription: String,
-    onClick: () -> Unit,
-    active: Boolean = false,
+private fun LibraryBentoRow(
+    favoritesActive: Boolean,
+    recentActive: Boolean,
+    resumeTrack: AudioFile?,
+    resumeIsLive: Boolean,
+    flashVisible: Boolean,
+    flashPlaying: Boolean,
+    onToggleFavorites: () -> Unit,
+    onToggleRecent: () -> Unit,
+    onResumeTap: () -> Unit,
+    onResumeLongPress: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .size(36.dp)
-            .clip(CircleShape)
-            .background(if (active) Color(0x4DFFFFFF) else Color(0x2E000000))
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .height(104.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            FilterSquare(
+                label = "المفضلة",
+                icon = Icons.Default.Favorite,
+                iconTint = RubyRed,
+                active = favoritesActive,
+                onClick = onToggleFavorites,
+                modifier = Modifier.weight(1f),
+            )
+            FilterSquare(
+                label = "السجل",
+                icon = Icons.Default.History,
+                iconTint = Color.White,
+                active = recentActive,
+                onClick = onToggleRecent,
+                modifier = Modifier.weight(1f),
+            )
+            ResumeSquare(
+                track = resumeTrack,
+                isLive = resumeIsLive,
+                flashVisible = flashVisible,
+                flashPlaying = flashPlaying,
+                onClick = onResumeTap,
+                onLongClick = onResumeLongPress,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun FilterSquare(
+    label: String,
+    icon: ImageVector,
+    iconTint: Color,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(shape)
+            .background(FrostedGlass)
+            .border(
+                border = BorderStroke(1.dp, if (active) RubyRed else FrostedBorder),
+                shape = shape,
+            )
             .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = contentDescription,
-            tint = Color.White,
-            modifier = Modifier.size(19.dp),
+            contentDescription = label,
+            tint = iconTint,
+            modifier = Modifier.size(32.dp),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = NovaTextPrimary,
+            maxLines = 1,
         )
     }
 }
 
-/** Slim centered search pill, revealed only after the search icon in the header is tapped. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LibrarySearchPill(
+private fun ResumeSquare(
+    track: AudioFile?,
+    isLive: Boolean,
+    flashVisible: Boolean,
+    flashPlaying: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(20.dp)
+    val tint = rememberArtworkTint(track)
+    val glass = remember(tint) {
+        Brush.linearGradient(
+            listOf(
+                (tint ?: Color(0xFF2A2C33)).copy(alpha = 0.82f),
+                Color(0xFF0A0B10).copy(alpha = 0.96f),
+            ),
+        )
+    }
+    val flashAlpha by animateFloatAsState(
+        targetValue = if (flashVisible) 1f else 0f,
+        animationSpec = tween(220),
+        label = "resume-flash",
+    )
+
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .clip(shape)
+            .background(FrostedGlass)
+            .background(glass)
+            .border(
+                border = BorderStroke(1.dp, if (isLive) Color(0x3DFFFFFF) else FrostedBorder),
+                shape = shape,
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(modifier = Modifier.size(50.dp), contentAlignment = Alignment.Center) {
+            if (track != null) {
+                TrackArtworkView(track = track, size = 50.dp, corner = 12.dp)
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0x33FFFFFF)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            if (flashAlpha > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .alpha(flashAlpha)
+                        .clip(CircleShape)
+                        .background(Color(0x99000000)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (flashPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "استكمال الاستماع",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = NovaTextPrimary,
+            maxLines = 1,
+        )
+        Text(
+            text = track?.title ?: "لا يوجد ملف سابق",
+            modifier = Modifier
+                .fillMaxWidth()
+                .basicMarquee(),
+            fontSize = 11.sp,
+            color = NovaTextSecondary,
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun LibrarySearchSortRow(
     query: String,
     onQueryChange: (String) -> Unit,
-    resultCount: Int,
+    totalCount: Int,
+    onSortClick: () -> Unit,
 ) {
-    val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
 
-    LaunchedEffect(Unit) {
-        delay(120)
-        runCatching { focusRequester.requestFocus() }
-    }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .padding(top = 8.dp)
-            .height(38.dp)
-            .clip(CircleShape)
-            .background(NovaHeaderPill),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = Icons.Default.Search,
-            contentDescription = null,
-            tint = Color.White.copy(alpha = 0.85f),
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Row(
             modifier = Modifier
-                .padding(start = 14.dp)
-                .size(17.dp),
-        )
-        BasicTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            modifier = Modifier
-                .weight(1f)
-                .focusRequester(focusRequester)
-                .padding(horizontal = 10.dp),
-            singleLine = true,
-            textStyle = TextStyle(
-                color = Color.White,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center,
-            ),
-            cursorBrush = SolidColor(Color.White),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-            decorationBox = { innerTextField ->
-                Box(contentAlignment = Alignment.Center) {
-                    if (query.isEmpty()) {
-                        Text(
-                            text = "ابحث في ملفاتك الصوتية",
-                            fontSize = 13.sp,
-                            color = Color.White.copy(alpha = 0.6f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .height(44.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(FrostedGlass)
+                    .border(BorderStroke(1.dp, HeaderBorder), CircleShape)
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Start,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    cursorBrush = SolidColor(Color.White),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                    decorationBox = { innerTextField ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    text = "البحث في $totalCount ملف...",
+                                    style = TextStyle(
+                                        fontSize = 13.sp,
+                                        color = Color.White.copy(alpha = 0.6f),
+                                        fontFeatureSettings = "tnum",
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            innerTextField()
+                        }
+                    },
+                )
+                if (query.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(CircleShape)
+                            .clickable { onQueryChange("") },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "مسح البحث",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
                         )
                     }
-                    innerTextField()
                 }
-            },
-        )
-        if (query.isNotBlank()) {
-            Text(
-                text = "$resultCount",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = NovaTextSecondary,
-                modifier = Modifier.padding(end = 12.dp),
-            )
-        }
-        if (query.isNotEmpty()) {
+            }
             Box(
                 modifier = Modifier
-                    .padding(end = 8.dp)
-                    .size(26.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
-                    .clickable { onQueryChange("") },
+                    .background(FrostedGlass)
+                    .border(BorderStroke(1.dp, HeaderBorder), CircleShape)
+                    .clickable(onClick = onSortClick),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "مسح البحث",
+                    imageVector = Icons.Default.Sort,
+                    contentDescription = "فرز",
                     tint = Color.White,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
     }
 }
 
-/** Horizontal, right-to-left tab bar: "الكل" is always the first tab on the right. */
+/** Right-to-left pill rail: "الكل", every playlist, the "+" creator and "المجلدات". */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LibraryTabBar(
-    tabs: List<String>,
-    selected: String,
-    onSelect: (String) -> Unit,
+private fun LibraryFilterPills(
+    playlists: List<String>,
+    selectedPill: String,
+    onSelectAll: () -> Unit,
+    onSelectPlaylist: (String) -> Unit,
+    onPlaylistLongPress: (String) -> Unit,
+    onCreatePlaylist: () -> Unit,
+    onSelectFolders: () -> Unit,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(items = tabs, key = { it }) { key ->
-                val isSelected = key == selected
-                Box(
-                    modifier = Modifier
-                        .height(36.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isSelected) Color(0xF2FFFFFF) else Color(0x2B000000),
-                        )
-                        .border(
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = if (isSelected) Color.Transparent else Color(0x1AFFFFFF),
-                            ),
-                            shape = CircleShape,
-                        )
-                        .clickable { onSelect(key) }
-                        .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = libraryTabLabel(key),
-                        fontSize = 13.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) Color(0xFF181A1F) else Color(0xE6FFFFFF),
-                        maxLines = 1,
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Compact liquid-glass spotlight that surfaces the last listened track between the header and the
- * tab bar. Capped at 94.dp so it never crowds the track list.
- */
-@Composable
-private fun SpotlightResumeCard(
-    playback: PlaybackState,
-    onTogglePlayPause: () -> Unit,
-    onOpen: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val track = playback.currentTrack ?: return
-    val duration = if (playback.durationMs > 0L) playback.durationMs else track.durationMs
-    val progress = if (duration > 0L) {
-        (playback.currentPositionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
-    val remainingMs = (duration - playback.currentPositionMs).coerceAtLeast(0L)
-    val shape = RoundedCornerShape(20.dp)
-
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        Row(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .height(94.dp)
-                .clip(shape)
-                .background(Color(0x36000000))
-                .border(BorderStroke(1.dp, Color(0x2EFFFFFF)), shape)
-                .clickable { if (playback.isPlaying) onOpen() else onTogglePlayPause() }
-                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "استكمال الاستماع",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = NovaTextSecondary,
-                    maxLines = 1,
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = track.title,
-                    fontSize = 15.sp,
-                    lineHeight = 19.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = NovaTextPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = displayArtist(track.artist),
-                    fontSize = 12.sp,
-                    lineHeight = 15.sp,
-                    color = NovaTextSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            item(key = "filter-all") {
+                LibraryPill(
+                    label = "الكل",
+                    selected = selectedPill == PILL_ALL,
+                    onClick = onSelectAll,
                 )
             }
-
-            Spacer(Modifier.width(10.dp))
-
-            Text(
-                text = formatPlaybackTime(remainingMs),
-                style = TextStyle(fontFeatureSettings = "tnum"),
-                fontSize = 11.sp,
-                color = NovaTextSecondary,
-            )
-
-            Spacer(Modifier.width(10.dp))
-
-            Box(
-                modifier = Modifier.size(54.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.size(54.dp),
-                    color = Color.White,
-                    strokeWidth = 2.dp,
-                    trackColor = Color.White.copy(alpha = 0.16f),
-                    strokeCap = StrokeCap.Round,
+            items(items = playlists, key = { "filter-playlist-$it" }) { name ->
+                LibraryPill(
+                    label = name,
+                    selected = selectedPill == playlistPillKey(name),
+                    onClick = { onSelectPlaylist(name) },
+                    onLongClick = { onPlaylistLongPress(name) },
                 )
+            }
+            item(key = "filter-create") {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(36.dp)
                         .clip(CircleShape)
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(
-                                    Color.White.copy(alpha = 0.34f),
-                                    Color.White.copy(alpha = 0.12f),
-                                ),
-                            ),
-                        )
-                        .clickable(onClick = onTogglePlayPause),
+                        .background(FrostedGlass)
+                        .border(BorderStroke(1.dp, Color(0x1AFFFFFF)), CircleShape)
+                        .clickable(onClick = onCreatePlaylist),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = if (playback.isPlaying) {
-                            Icons.Default.Pause
-                        } else {
-                            Icons.Default.PlayArrow
-                        },
-                        contentDescription = if (playback.isPlaying) "إيقاف مؤقت" else "تشغيل",
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "قائمة تشغيل جديدة",
                         tint = Color.White,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(19.dp),
                     )
                 }
+            }
+            item(key = "filter-folders") {
+                LibraryPill(
+                    label = "المجلدات",
+                    selected = selectedPill == PILL_FOLDERS,
+                    onClick = onSelectFolders,
+                )
             }
         }
     }
 }
 
-/** Local sort order for the library rows; the choice lives for the current session. */
-private enum class NovaSortMode(val label: String) {
-    TITLE("الاسم"),
-    ARTIST("الفنان"),
-    DURATION("المدة"),
-    RECENT("الأحدث"),
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LibraryPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
+    val modifier = Modifier
+        .height(36.dp)
+        .clip(CircleShape)
+        .background(if (selected) Color(0xF2FFFFFF) else FrostedGlass)
+        .border(
+            border = BorderStroke(
+                width = 1.dp,
+                color = if (selected) Color.Transparent else Color(0x1AFFFFFF),
+            ),
+            shape = CircleShape,
+        )
+        .let { base ->
+            if (onLongClick != null) {
+                base.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            } else {
+                base.clickable(onClick = onClick)
+            }
+        }
+        .padding(horizontal = 16.dp)
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) Color(0xFF181A1F) else Color(0xE6FFFFFF),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
-private const val UNKNOWN_ALBUM = "بدون ألبوم"
 private const val UNKNOWN_FOLDER = "التخزين"
-
-/** Neutral label used instead of blank or placeholder artist metadata. */
 private const val AUDIO_FILE_LABEL = "ملف صوتي"
 
+/** Neutral label used instead of blank or placeholder artist metadata. */
 private fun displayArtist(artist: String): String {
     val trimmed = artist.trim()
     val unknown = trimmed.isEmpty() ||
@@ -1449,15 +1870,6 @@ private fun displayArtist(artist: String): String {
         trimmed.equals("<unknown>", ignoreCase = true) ||
         trimmed.equals("unknown", ignoreCase = true)
     return if (unknown) AUDIO_FILE_LABEL else trimmed
-}
-
-private fun libraryTabLabel(key: String): String = when (key) {
-    NovaTabKeys.ALL -> "الكل"
-    NovaTabKeys.FAVORITES -> "المفضلة"
-    NovaTabKeys.PLAYLISTS -> "قوائم التشغيل"
-    NovaTabKeys.COLLECTIONS -> "المجموعات"
-    NovaTabKeys.FOLDERS -> "المجلدات"
-    else -> key
 }
 
 @Composable
@@ -1510,6 +1922,8 @@ private fun GroupSectionHeader(
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 color = NovaTextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = subtitle,
@@ -1611,39 +2025,29 @@ private fun GroupedListContent(
     }
 }
 
-/** Renders the active library tab: "الكل", "المفضلة", "قوائم التشغيل", "المجموعات", "المجلدات". */
+/** Renders the active pill filter: all tracks, favorites, history, a playlist or the folders index. */
 @Composable
-private fun LibraryTabContent(
+private fun LibraryBody(
     tracks: List<AudioFile>,
     visibleTracks: List<AudioFile>,
     searchTerm: String,
-    selectedTab: String,
-    playback: PlaybackState,
+    selectedPill: String,
+    activePlaylistName: String?,
+    folderGroups: Map<String, List<AudioFile>>,
+    openFolder: String?,
+    onOpenFolder: (String?) -> Unit,
+    currentTrackId: Long?,
+    isPlaying: Boolean,
+    favoriteIds: Set<Long>,
     selectedIds: Set<Long>,
     isSelectionMode: Boolean,
     bottomPadding: Dp,
-    favorites: List<AudioFile>,
-    albumGroups: Map<String, List<AudioFile>>,
-    folderGroups: Map<String, List<AudioFile>>,
-    playlists: List<String>,
-    playlistTracks: Map<String, Set<Long>>,
-    openPlaylist: String?,
-    openCollection: String?,
-    openFolder: String?,
-    onOpenPlaylist: (String?) -> Unit,
-    onOpenCollection: (String?) -> Unit,
-    onOpenFolder: (String?) -> Unit,
-    onCreatePlaylist: () -> Unit,
     onClearSearch: () -> Unit,
     onRefresh: () -> Unit,
-    onPlayIndex: (List<AudioFile>, Int) -> Unit,
-    onTrackClick: (List<AudioFile>, Int, AudioFile) -> Unit,
+    onTrackClick: (Int, AudioFile) -> Unit,
     onLongPress: (AudioFile) -> Unit,
     onToggleFavorite: (AudioFile) -> Unit,
-    onPlayNext: (AudioFile) -> Unit,
-    onShare: (AudioFile) -> Unit,
-    onProperties: (AudioFile) -> Unit,
-    onSelect: (AudioFile) -> Unit,
+    onOpenMenu: (AudioFile) -> Unit,
 ) {
     if (tracks.isEmpty()) {
         MessageState(
@@ -1661,258 +2065,83 @@ private fun LibraryTabContent(
         } else {
             TrackList(
                 tracks = list,
-                currentTrackId = playback.currentTrack?.id,
-                isPlaying = playback.isPlaying,
+                currentTrackId = currentTrackId,
+                isPlaying = isPlaying,
                 selectedIds = selectedIds,
                 isSelectionMode = isSelectionMode,
-                favoriteIds = playback.favoriteIds,
+                favoriteIds = favoriteIds,
                 bottomPadding = bottomPadding,
-                onTrackClick = { index, track -> onTrackClick(list, index, track) },
+                onTrackClick = onTrackClick,
                 onTrackLongPress = onLongPress,
-                onPlayNow = { index, _ -> onPlayIndex(list, index) },
-                onPlayNext = onPlayNext,
                 onToggleFavorite = onToggleFavorite,
-                onShare = onShare,
-                onProperties = onProperties,
-                onSelect = onSelect,
+                onOpenMenu = onOpenMenu,
             )
         }
     }
 
-    when (selectedTab) {
-        NovaTabKeys.FAVORITES -> {
-            val filtered = if (searchTerm.isEmpty()) {
-                favorites
-            } else {
-                favorites.filter { it.matchesSearch(searchTerm) }
-            }
-            trackSection(filtered, "لا توجد ملفات في المفضلة بعد")
-        }
-
-        NovaTabKeys.PLAYLISTS -> {
-            val activeName = openPlaylist
-            if (activeName == null) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    GroupSectionHeader(
-                        title = "قوائم التشغيل",
-                        subtitle = "${playlists.size} قائمة",
-                        actionLabel = "قائمة جديدة",
-                        onAction = onCreatePlaylist,
-                    )
-                    if (playlists.isEmpty()) {
-                        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                            EmptyTabState("لا توجد قوائم تشغيل بعد")
-                        }
-                    } else {
-                        GroupedListContent(
-                            groups = playlists.map { name ->
-                                val count = playlistTracks[name.lowercase()].orEmpty().size
-                                GroupInfo(
-                                    key = name,
-                                    title = name,
-                                    subtitle = "$count ملف صوتي",
-                                )
-                            },
-                            onOpen = onOpenPlaylist,
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                        )
-                    }
+    if (selectedPill == PILL_FOLDERS) {
+        val folder = openFolder
+        if (folder == null) {
+            val groups = folderGroups.entries
+                .map { (name, folderTracks) -> name to folderTracks }
+                .filter { (name, folderTracks) ->
+                    searchTerm.isEmpty() ||
+                        name.contains(searchTerm, ignoreCase = true) ||
+                        folderTracks.any { it.matchesSearch(searchTerm) }
                 }
+                .sortedBy { it.first.lowercase() }
+                .map { (name, folderTracks) ->
+                    GroupInfo(
+                        key = name,
+                        title = name,
+                        subtitle = "${folderTracks.size} ملف صوتي",
+                    )
+                }
+            if (groups.isEmpty()) {
+                EmptyTabState("لا توجد مجلدات مطابقة")
             } else {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    DrillDownHeader(title = activeName, onBack = { onOpenPlaylist(null) })
-                    val ids = playlistTracks[activeName.lowercase()].orEmpty()
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        trackSection(
-                            tracks.filter { it.id in ids },
-                            "لا توجد ملفات في هذه القائمة",
-                        )
-                    }
+                GroupedListContent(groups = groups, onOpen = { onOpenFolder(it) })
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                DrillDownHeader(title = folder, onBack = { onOpenFolder(null) })
+                val folderTracks = folderGroups[folder].orEmpty().let { list ->
+                    if (searchTerm.isEmpty()) list else list.filter { it.matchesSearch(searchTerm) }
+                }
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    trackSection(folderTracks, "لا توجد ملفات في هذا المجلد")
                 }
             }
         }
-
-        NovaTabKeys.COLLECTIONS -> {
-            val activeName = openCollection
-            if (activeName == null) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    GroupSectionHeader(
-                        title = "المجموعات",
-                        subtitle = "${albumGroups.size} مجموعة",
-                    )
-                    GroupedListContent(
-                        groups = albumGroups.entries
-                            .sortedBy { it.key.lowercase() }
-                            .map { (album, albumTracks) ->
-                                GroupInfo(
-                                    key = album,
-                                    title = album,
-                                    subtitle = "${albumTracks.size} ملف صوتي · " +
-                                        displayArtist(albumTracks.first().artist),
-                                )
-                            },
-                        onOpen = onOpenCollection,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    )
-                }
-            } else {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    DrillDownHeader(title = activeName, onBack = { onOpenCollection(null) })
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        trackSection(
-                            albumGroups[activeName].orEmpty(),
-                            "لا توجد ملفات في هذه المجموعة",
-                        )
-                    }
-                }
-            }
-        }
-
-        NovaTabKeys.FOLDERS -> {
-            val activeName = openFolder
-            if (activeName == null) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    GroupSectionHeader(
-                        title = "المجلدات",
-                        subtitle = "${folderGroups.size} مجلد",
-                    )
-                    GroupedListContent(
-                        groups = folderGroups.entries
-                            .sortedBy { it.key.lowercase() }
-                            .map { (folder, folderTracks) ->
-                                GroupInfo(
-                                    key = folder,
-                                    title = folder,
-                                    subtitle = "${folderTracks.size} ملف صوتي",
-                                )
-                            },
-                        onOpen = onOpenFolder,
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                    )
-                }
-            } else {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    DrillDownHeader(title = activeName, onBack = { onOpenFolder(null) })
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        trackSection(
-                            folderGroups[activeName].orEmpty(),
-                            "لا توجد ملفات في هذا المجلد",
-                        )
-                    }
-                }
-            }
-        }
-
-        else -> {
-            if (visibleTracks.isEmpty() && searchTerm.isNotEmpty()) {
-                MessageState(
-                    title = "لا توجد نتائج",
-                    body = "لم نعثر على ملفات تطابق \"$searchTerm\".",
-                    actionLabel = "مسح البحث",
-                    onAction = onClearSearch,
-                )
-            } else {
-                trackSection(visibleTracks, "لا توجد ملفات صوتية على هذا الجهاز")
-            }
-        }
+        return
     }
-}
 
-/** Static, scaled library preview used by the settings screen theme long-press gesture. */
-@Composable
-internal fun LibraryThemePreview(theme: NovaTheme, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(novaThemeBrush(theme)),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 18.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.library_title),
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
+    val emptyMessage = when {
+        activePlaylistName != null -> "لا توجد ملفات في هذه القائمة"
+        selectedPill == PILL_FAVORITES -> "لا توجد ملفات في المفضلة بعد"
+        selectedPill == PILL_RECENT -> "لا يوجد سجل استماع بعد"
+        else -> "لا توجد ملفات صوتية على هذا الجهاز"
+    }
+
+    if (visibleTracks.isEmpty() && searchTerm.isNotEmpty()) {
+        MessageState(
+            title = "لا توجد نتائج",
+            body = "لم نعثر على ملفات تطابق \"$searchTerm\".",
+            actionLabel = "مسح البحث",
+            onAction = onClearSearch,
+        )
+    } else if (activePlaylistName != null) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            GroupSectionHeader(
+                title = activePlaylistName,
+                subtitle = "${visibleTracks.size} ملف صوتي",
             )
-            Text(
-                text = theme.name,
-                fontSize = 13.sp,
-                color = NovaTextSecondary,
-            )
-            Spacer(Modifier.height(14.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("الكل", "المفضلة", "قوائم التشغيل").forEachIndexed { index, label ->
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(
-                                if (index == 0) NovaPillSelected else NovaPillUnselected,
-                            )
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
-                    ) {
-                        Text(
-                            text = label,
-                            fontSize = 12.sp,
-                            fontWeight = if (index == 0) FontWeight.Bold else FontWeight.Medium,
-                            color = if (index == 0) NovaPillText else Color.White,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            repeat(6) { index ->
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.2f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            WaveformBars(
-                                modifier = Modifier.size(18.dp),
-                                color = Color.White.copy(alpha = 0.9f),
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.55f + (index % 3) * 0.1f)
-                                    .height(9.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(Color.White.copy(alpha = 0.55f)),
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.3f)
-                                    .height(7.dp)
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(Color.White.copy(alpha = 0.32f)),
-                            )
-                        }
-                        Text(
-                            text = "3:4${index % 10}",
-                            fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.6f),
-                        )
-                    }
-                    ThinDivider()
-                }
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                trackSection(visibleTracks, emptyMessage)
             }
         }
+    } else {
+        trackSection(visibleTracks, emptyMessage)
     }
 }
 
@@ -1927,12 +2156,8 @@ private fun TrackList(
     bottomPadding: Dp,
     onTrackClick: (Int, AudioFile) -> Unit,
     onTrackLongPress: (AudioFile) -> Unit,
-    onPlayNow: (Int, AudioFile) -> Unit,
-    onPlayNext: (AudioFile) -> Unit,
     onToggleFavorite: (AudioFile) -> Unit,
-    onShare: (AudioFile) -> Unit,
-    onProperties: (AudioFile) -> Unit,
-    onSelect: (AudioFile) -> Unit,
+    onOpenMenu: (AudioFile) -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1958,12 +2183,8 @@ private fun TrackList(
                 isFavorite = track.id in favoriteIds,
                 onClick = { onTrackClick(index, track) },
                 onLongClick = { onTrackLongPress(track) },
-                onPlayNow = { onPlayNow(index, track) },
-                onPlayNext = { onPlayNext(track) },
                 onToggleFavorite = { onToggleFavorite(track) },
-                onShare = { onShare(track) },
-                onProperties = { onProperties(track) },
-                onSelect = { onSelect(track) },
+                onOpenMenu = { onOpenMenu(track) },
             )
         }
     }
@@ -1980,15 +2201,9 @@ private fun TrackRow(
     isFavorite: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
-    onPlayNow: () -> Unit,
-    onPlayNext: () -> Unit,
     onToggleFavorite: () -> Unit,
-    onShare: () -> Unit,
-    onProperties: () -> Unit,
-    onSelect: () -> Unit,
+    onOpenMenu: () -> Unit,
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2066,90 +2281,37 @@ private fun TrackRow(
             color = NovaTextSecondary,
         )
 
-        // Ruby heart sits directly beside the row menu so favorites read at a glance.
         if (isFavorite) {
-            Icon(
-                imageVector = Icons.Default.Favorite,
-                contentDescription = "في المفضلة",
-                tint = NovaFavoriteRed,
-                modifier = Modifier
-                    .padding(start = 6.dp)
-                    .size(15.dp),
-            )
-        }
-
-        Box {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .padding(start = 6.dp)
+                    .size(26.dp)
                     .clip(CircleShape)
-                    .clickable { menuExpanded = true },
+                    .clickable(onClick = onToggleFavorite),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Default.MoreVert,
-                    contentDescription = stringResource(R.string.more_options),
-                    tint = Color.White,
-                    modifier = Modifier.size(21.dp),
+                    imageVector = Icons.Default.Favorite,
+                    contentDescription = "في المفضلة",
+                    tint = RubyRed,
+                    modifier = Modifier.size(15.dp),
                 )
             }
-            // Anchored menu opens downward and only flips up when the row sits near the edge.
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-                shape = RoundedCornerShape(18.dp),
-                containerColor = NovaPlayerChrome,
-            ) {
-                NovaMenuItem(
-                    icon = Icons.Default.PlayArrow,
-                    label = "تشغيل الآن",
-                    onClick = {
-                        menuExpanded = false
-                        onPlayNow()
-                    },
-                )
-                NovaMenuItem(
-                    icon = Icons.Default.QueuePlayNext,
-                    label = "تشغيل التالي",
-                    onClick = {
-                        menuExpanded = false
-                        onPlayNext()
-                    },
-                )
-                NovaMenuItem(
-                    icon = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    label = if (isFavorite) "إزالة من المفضلة" else "إضافة إلى المفضلة",
-                    tint = if (isFavorite) NovaFavoriteRed else Color.White,
-                    onClick = {
-                        menuExpanded = false
-                        onToggleFavorite()
-                    },
-                )
-                NovaMenuItem(
-                    icon = Icons.Default.Share,
-                    label = "مشاركة",
-                    onClick = {
-                        menuExpanded = false
-                        onShare()
-                    },
-                )
-                NovaMenuItem(
-                    icon = Icons.Default.Info,
-                    label = "خصائص الملف",
-                    onClick = {
-                        menuExpanded = false
-                        onProperties()
-                    },
-                )
-                NovaMenuItem(
-                    icon = Icons.Default.Check,
-                    label = "تحديد",
-                    onClick = {
-                        menuExpanded = false
-                        onSelect()
-                    },
-                )
-            }
+        }
+
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onOpenMenu),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Default.MoreVert,
+                contentDescription = stringResource(R.string.more_options),
+                tint = Color.White,
+                modifier = Modifier.size(21.dp),
+            )
         }
     }
 }
@@ -2262,6 +2424,20 @@ private fun AudioFile.matchesSearch(query: String): Boolean =
         artist.contains(query, ignoreCase = true) ||
         album.contains(query, ignoreCase = true)
 
+/** Dominant cover-art tint for [track], memoised per track id. */
+@Composable
+private fun rememberArtworkTint(track: AudioFile?): Color? {
+    val context = LocalContext.current
+    var tint by remember(track?.id) { mutableStateOf(track?.let { ArtworkTintCache.peek(it.id) }) }
+    LaunchedEffect(track?.id) {
+        val current = track ?: return@LaunchedEffect
+        if (tint == null) {
+            tint = ArtworkTintCache.load(context.applicationContext, current)
+        }
+    }
+    return tint
+}
+
 internal sealed interface TrackArtworkState {
     data object Missing : TrackArtworkState
 
@@ -2340,6 +2516,70 @@ internal object TrackArtworkCache {
             inPreferredConfig = Bitmap.Config.RGB_565
         }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    }
+}
+
+/** Extracts a vibrant average colour from cached cover artwork. */
+private object ArtworkTintCache {
+    private const val MAX_ENTRIES = 64
+    private const val SAMPLE_STEPS = 24
+
+    private val tints = LruCache<Long, Color>(MAX_ENTRIES)
+
+    fun peek(trackId: Long): Color? = synchronized(tints) { tints.get(trackId) }
+
+    suspend fun load(context: Context, track: AudioFile): Color? {
+        peek(track.id)?.let { return it }
+        val bitmap = (TrackArtworkCache.load(context, track) as? TrackArtworkState.Loaded)
+            ?.image
+            ?.let { image -> runCatching { image.asAndroidBitmap() }.getOrNull() }
+            ?: return null
+        val color = runCatching { averageColor(bitmap) }.getOrNull() ?: return null
+        synchronized(tints) { tints.put(track.id, color) }
+        return color
+    }
+
+    private fun averageColor(bitmap: Bitmap): Color? {
+        val width = bitmap.width
+        val height = bitmap.height
+        if (width <= 0 || height <= 0) return null
+        val stepX = (width / SAMPLE_STEPS).coerceAtLeast(1)
+        val stepY = (height / SAMPLE_STEPS).coerceAtLeast(1)
+        var red = 0L
+        var green = 0L
+        var blue = 0L
+        var samples = 0L
+        var y = 0
+        while (y < height) {
+            var x = 0
+            while (x < width) {
+                val pixel = bitmap.getPixel(x, y)
+                if (android.graphics.Color.alpha(pixel) > 32) {
+                    red += android.graphics.Color.red(pixel)
+                    green += android.graphics.Color.green(pixel)
+                    blue += android.graphics.Color.blue(pixel)
+                    samples++
+                }
+                x += stepX
+            }
+            y += stepY
+        }
+        if (samples == 0L) return null
+        val hsv = FloatArray(3)
+        android.graphics.Color.RGBToHSV(
+            (red / samples).toInt(),
+            (green / samples).toInt(),
+            (blue / samples).toInt(),
+            hsv,
+        )
+        val vibrant = android.graphics.Color.HSVToColor(
+            floatArrayOf(
+                hsv[0],
+                (hsv[1] * 1.25f).coerceIn(0.25f, 1f),
+                (hsv[2] * 1.15f).coerceIn(0.35f, 1f),
+            ),
+        )
+        return Color(vibrant)
     }
 }
 
@@ -2438,6 +2678,104 @@ private fun MessageState(
         Spacer(Modifier.height(24.dp))
         Button(onClick = onAction) {
             Text(text = actionLabel)
+        }
+    }
+}
+
+/** Static, scaled library preview used by the settings screen theme long-press gesture. */
+@Composable
+internal fun LibraryThemePreview(theme: NovaTheme, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(novaThemeBrush(theme)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 18.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.library_title),
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+            )
+            Text(
+                text = theme.name,
+                fontSize = 13.sp,
+                color = NovaTextSecondary,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("الكل", "المفضلة", "المجلدات").forEachIndexed { index, label ->
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (index == 0) NovaPillSelected else NovaPillUnselected,
+                            )
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 12.sp,
+                            fontWeight = if (index == 0) FontWeight.Bold else FontWeight.Medium,
+                            color = if (index == 0) NovaPillText else Color.White,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            repeat(6) { index ->
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            WaveformBars(
+                                modifier = Modifier.size(18.dp),
+                                color = Color.White.copy(alpha = 0.9f),
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.55f + (index % 3) * 0.1f)
+                                    .height(9.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color.White.copy(alpha = 0.55f)),
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(0.3f)
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color.White.copy(alpha = 0.32f)),
+                            )
+                        }
+                        Text(
+                            text = "3:4${index % 10}",
+                            fontSize = 11.sp,
+                            color = Color.White.copy(alpha = 0.6f),
+                        )
+                    }
+                    ThinDivider()
+                }
+            }
         }
     }
 }

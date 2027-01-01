@@ -70,6 +70,25 @@ class UserPreferencesRepository(context: Context) {
                 }
         }
 
+    /** Track that was playing when the process last stopped, or `-1L` when nothing has played yet. */
+    val lastPlayedTrackId: Flow<Long> = appContext.novaUserDataStore.data.map { preferences ->
+        preferences[LAST_PLAYED_TRACK_ID] ?: NO_TRACK
+    }
+
+    /** Resume offset for [lastPlayedTrackId], written on pause, on stop and every 5s of playback. */
+    val lastPlayedPositionMs: Flow<Long> = appContext.novaUserDataStore.data.map { preferences ->
+        preferences[LAST_PLAYED_POSITION_MS] ?: 0L
+    }
+
+    /** Up to [MAX_RECENT_TRACKS] unique ids, newest first. */
+    val recentTrackIds: Flow<List<Long>> = appContext.novaUserDataStore.data.map { preferences ->
+        decodeTrackIds(preferences[RECENT_TRACK_IDS])
+    }
+
+    val sortOption: Flow<String> = appContext.novaUserDataStore.data.map { preferences ->
+        preferences[SORT_OPTION] ?: DEFAULT_SORT_OPTION
+    }
+
     val uiPreferences: Flow<NovaUiPreferences> = appContext.novaUserDataStore.data.map { preferences ->
         NovaUiPreferences(
             themeId = preferences[THEME_ID] ?: DEFAULT_NOVA_THEME_ID,
@@ -116,6 +135,67 @@ class UserPreferencesRepository(context: Context) {
                 val key = playlistTracksKey(trimmed)
                 val existing = preferences[key].orEmpty()
                 preferences[key] = existing + trackIds.map(Long::toString)
+            }
+        }
+    }
+
+    /** Remembers the freshly started track and moves it to the front of the recent history. */
+    suspend fun recordPlayedTrack(trackId: Long) = withContext(Dispatchers.IO) {
+        appContext.novaUserDataStore.edit { preferences ->
+            preferences[LAST_PLAYED_TRACK_ID] = trackId
+            preferences[LAST_PLAYED_POSITION_MS] = 0L
+            val recent = buildList {
+                add(trackId)
+                addAll(decodeTrackIds(preferences[RECENT_TRACK_IDS]).filterNot { it == trackId })
+            }.take(MAX_RECENT_TRACKS)
+            preferences[RECENT_TRACK_IDS] = recent.joinToString(TRACK_ID_SEPARATOR)
+        }
+    }
+
+    suspend fun setLastPlayedPositionMs(positionMs: Long) = withContext(Dispatchers.IO) {
+        appContext.novaUserDataStore.edit { preferences ->
+            preferences[LAST_PLAYED_POSITION_MS] = positionMs.coerceAtLeast(0L)
+        }
+    }
+
+    suspend fun setSortOption(option: String) = withContext(Dispatchers.IO) {
+        appContext.novaUserDataStore.edit { preferences ->
+            preferences[SORT_OPTION] = option
+        }
+    }
+
+    /** Renames a playlist, carrying every track mapping over to the new name. */
+    suspend fun renamePlaylist(oldName: String, newName: String) {
+        val from = oldName.trim()
+        val to = newName.trim()
+        if (from.isEmpty() || to.isEmpty() || from == to) return
+        withContext(Dispatchers.IO) {
+            appContext.novaUserDataStore.edit { preferences ->
+                val names = preferences[PLAYLIST_NAMES].orEmpty().toMutableSet()
+                if (!names.remove(from)) return@edit
+                names.add(to)
+                preferences[PLAYLIST_NAMES] = names
+                val oldKey = playlistTracksKey(from)
+                val newKey = playlistTracksKey(to)
+                if (oldKey != newKey) {
+                    val moved = preferences[oldKey].orEmpty()
+                    preferences.remove(oldKey)
+                    if (moved.isNotEmpty()) {
+                        preferences[newKey] = preferences[newKey].orEmpty() + moved
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun deletePlaylist(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        withContext(Dispatchers.IO) {
+            appContext.novaUserDataStore.edit { preferences ->
+                val names = preferences[PLAYLIST_NAMES].orEmpty().toMutableSet()
+                if (names.remove(trimmed)) preferences[PLAYLIST_NAMES] = names
+                preferences.remove(playlistTracksKey(trimmed))
             }
         }
     }
@@ -172,6 +252,12 @@ class UserPreferencesRepository(context: Context) {
 
     private fun playlistTracksKey(name: String) = stringSetPreferencesKey("playlist_tracks_${name.lowercase()}")
 
+    private fun decodeTrackIds(raw: String?): List<Long> = raw
+        ?.split(TRACK_ID_SEPARATOR)
+        ?.mapNotNull { it.trim().toLongOrNull() }
+        ?.distinct()
+        .orEmpty()
+
     private companion object {
         val FAVORITE_IDS = stringSetPreferencesKey("favorite_ids")
         val PLAYLIST_NAMES = stringSetPreferencesKey("playlist_names")
@@ -183,7 +269,15 @@ class UserPreferencesRepository(context: Context) {
         val DEFAULT_SLEEP_TIMER = longPreferencesKey("default_sleep_timer")
         val MINI_PLAYER_OFFSET_DP = floatPreferencesKey("mini_player_offset_dp")
         val MINI_PLAYER_COLLAPSED = booleanPreferencesKey("mini_player_collapsed")
+        val LAST_PLAYED_TRACK_ID = longPreferencesKey("last_played_track_id")
+        val LAST_PLAYED_POSITION_MS = longPreferencesKey("last_played_position_ms")
+        val RECENT_TRACK_IDS = stringPreferencesKey("recent_track_ids")
+        val SORT_OPTION = stringPreferencesKey("library_sort_option")
         const val PLAYLIST_TRACKS_PREFIX = "playlist_tracks_"
+        const val TRACK_ID_SEPARATOR = ","
+        const val MAX_RECENT_TRACKS = 30
+        const val NO_TRACK = -1L
+        const val DEFAULT_SORT_OPTION = "NAME_ASC"
     }
 }
 
