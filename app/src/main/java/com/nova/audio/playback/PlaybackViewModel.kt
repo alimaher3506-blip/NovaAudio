@@ -71,6 +71,7 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     private var sleepTimerJob: Job? = null
     private var autoPlayNext = true
     private var recordedTrackId: Long? = null
+    private var lastPersistedTrackId = -1L
     private var lastPersistedPositionMs = -1L
 
     private val playerListener = object : Player.Listener {
@@ -149,7 +150,7 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                 delay(POSITION_PERSIST_INTERVAL_MS)
                 val snapshot = _state.value
                 if (snapshot.isPlaying && snapshot.currentTrack != null) {
-                    persistPosition(snapshot.currentPositionMs)
+                    persistProgress()
                 }
             }
         }
@@ -191,23 +192,30 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         }
         track?.let(::recordPlayedTrack)
         if (!player.isPlaying && track != null) {
-            persistPosition(player.currentPosition)
+            persistProgress()
         }
     }
 
     private fun recordPlayedTrack(track: AudioFile) {
         if (recordedTrackId == track.id) return
         recordedTrackId = track.id
-        lastPersistedPositionMs = -1L
+        lastPersistedTrackId = track.id
+        lastPersistedPositionMs = 0L
         viewModelScope.launch { preferences.recordPlayedTrack(track.id) }
     }
 
-    private fun persistPosition(positionMs: Long) {
-        if (_state.value.currentTrack == null) return
-        val bounded = positionMs.coerceAtLeast(0L)
-        if (bounded == lastPersistedPositionMs) return
-        lastPersistedPositionMs = bounded
-        viewModelScope.launch { preferences.setLastPlayedPositionMs(bounded) }
+    /**
+     * Freezes the playing file and its offset into the resume snapshot. Both halves come from one
+     * state read so the library card can never offer a file with another file's offset.
+     */
+    private fun persistProgress() {
+        val snapshot = _state.value
+        val trackId = snapshot.currentTrack?.id ?: return
+        val position = snapshot.currentPositionMs.coerceAtLeast(0L)
+        if (trackId == lastPersistedTrackId && position == lastPersistedPositionMs) return
+        lastPersistedTrackId = trackId
+        lastPersistedPositionMs = position
+        viewModelScope.launch { preferences.setResumeSnapshot(trackId, position) }
     }
 
     private fun syncPosition(player: Player) {
@@ -406,6 +414,11 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     fun setEqualizerEnabled(enabled: Boolean) {
         _state.update { it.copy(equalizerEnabled = enabled) }
         viewModelScope.launch { preferences.setEqualizerEnabled(enabled) }
+    }
+
+    /** Flips the equalizer from the live state, so the dock button can never toggle a stale copy. */
+    fun toggleEqualizer() {
+        setEqualizerEnabled(!_state.value.equalizerEnabled)
     }
 
     fun toggleFavorite(trackId: Long) {

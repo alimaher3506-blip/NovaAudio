@@ -55,6 +55,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -116,6 +117,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -233,7 +235,7 @@ fun NowPlayingScreen(
                         .weight(1f)
                         .fillMaxWidth()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 24.dp),
+                        .padding(horizontal = PLAYER_SAFE_ZONE),
                 ) {
                     NowPlayingTopBar(
                         view = playerView,
@@ -273,7 +275,7 @@ fun NowPlayingScreen(
                         onToggleFavorite = { track?.let { actions.onToggleFavorite(it.id) } },
                     )
 
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(20.dp))
 
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         WaveformScrubber(
@@ -284,7 +286,7 @@ fun NowPlayingScreen(
                             onSeek = actions.onSeek,
                         )
 
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(12.dp))
 
                         TransportControls(
                             isPlaying = state.isPlaying,
@@ -298,16 +300,17 @@ fun NowPlayingScreen(
                         )
                     }
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(16.dp))
 
                     PlaybackModePill(
                         shuffleEnabled = state.shuffleEnabled,
                         repeatMode = state.repeatMode,
                         onToggleShuffle = actions.onToggleShuffle,
                         onCycleRepeat = actions.onCycleRepeat,
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
                     )
 
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(12.dp))
                 }
 
                 PlayerIconDock(
@@ -317,7 +320,7 @@ fun NowPlayingScreen(
                     abLoopArmed = abLoopArmed,
                     abLoopActive = abLoopActive,
                     onOpenOptions = { showOptionsSheet = true },
-                    onToggleEqualizer = { playbackViewModel.setEqualizerEnabled(!state.equalizerEnabled) },
+                    onToggleEqualizer = { playbackViewModel.toggleEqualizer() },
                     onCycleAbLoop = { playbackViewModel.cycleAbLoop() },
                     onOpenSpeed = { showSpeedSheet = true },
                     onOpenDrivingMode = { drivingMode = true },
@@ -624,7 +627,7 @@ private fun PlayerOptionsSheet(
     onCancel: () -> Unit,
 ) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -677,7 +680,6 @@ private fun PlayerOptionsSheet(
                 onClick = onDelete,
             )
             Spacer(Modifier.height(SHEET_THUMB_REACH))
-            Spacer(Modifier.navigationBarsPadding())
         }
     }
 }
@@ -692,7 +694,7 @@ private fun PlayerSheetAction(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 22.dp, vertical = 15.dp),
+            .padding(horizontal = SHEET_ROW_PADDING, vertical = SHEET_ROW_VERTICAL),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -722,7 +724,7 @@ private fun PlayerSheetCollection(label: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 22.dp, vertical = 15.dp),
+            .padding(horizontal = SHEET_ROW_PADDING, vertical = SHEET_ROW_VERTICAL),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -1183,7 +1185,7 @@ private fun PlayerTitleRow(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 10.dp),
+                    .padding(horizontal = TITLE_ICON_GAP),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
@@ -1195,7 +1197,9 @@ private fun PlayerTitleRow(
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Clip,
-                    modifier = Modifier.basicMarquee(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .basicMarquee(),
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
@@ -1398,7 +1402,7 @@ private fun WaveformScrubber(
                 }
             }
 
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1445,12 +1449,15 @@ private fun TransportControls(
     onSeek: (Long) -> Unit,
 ) {
     val safeDuration = durationMs.coerceAtLeast(0L)
+    val capsuleShape = RoundedCornerShape(28.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
-            .background(Color(0x1F000000))
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+            .shadow(elevation = 14.dp, shape = capsuleShape)
+            .clip(capsuleShape)
+            .background(TRANSPORT_CAPSULE_FILL)
+            .border(BorderStroke(1.5.dp, TRANSPORT_CAPSULE_RIM), capsuleShape)
+            .padding(horizontal = 10.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
@@ -1458,16 +1465,16 @@ private fun TransportControls(
             icon = Icons.Default.Replay10,
             contentDescription = "إرجاع 10 ثوان",
             tint = Color.White,
-            buttonSize = 36.dp,
-            iconSize = 24.dp,
+            buttonSize = 38.dp,
+            iconSize = 26.dp,
             onClick = { onSeek((positionMs - SKIP_STEP_MS).coerceAtLeast(0L)) },
         )
         PlayerControlButton(
             icon = Icons.Default.SkipPrevious,
             contentDescription = stringResource(R.string.previous_track),
             tint = Color.White,
-            buttonSize = 34.dp,
-            iconSize = 22.dp,
+            buttonSize = 36.dp,
+            iconSize = 24.dp,
             onClick = onPrevious,
         )
         BigPlayPauseButton(
@@ -1479,65 +1486,61 @@ private fun TransportControls(
             icon = Icons.Default.SkipNext,
             contentDescription = stringResource(R.string.next_track),
             tint = Color.White,
-            buttonSize = 34.dp,
-            iconSize = 22.dp,
+            buttonSize = 36.dp,
+            iconSize = 24.dp,
             onClick = onNext,
         )
         PlayerControlButton(
             icon = Icons.Default.Forward10,
             contentDescription = "تقديم 10 ثوان",
             tint = Color.White,
-            buttonSize = 36.dp,
-            iconSize = 24.dp,
+            buttonSize = 38.dp,
+            iconSize = 26.dp,
             onClick = { onSeek((positionMs + SKIP_STEP_MS).coerceIn(0L, safeDuration)) },
         )
     }
 }
 
-/** Shuffle and repeat live in their own slim pill so the main oval stays strictly transport-only. */
+/**
+ * Repeat and shuffle share one compact pill that wraps around its two icons, so the pill spans a
+ * narrow centred strip instead of the full screen width. Icon sizes stay identical to the dock.
+ */
 @Composable
 private fun PlaybackModePill(
     shuffleEnabled: Boolean,
     repeatMode: Int,
     onToggleShuffle: () -> Unit,
     onCycleRepeat: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val repeating = repeatMode != Player.REPEAT_MODE_OFF
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
+        modifier = modifier
+            .wrapContentWidth()
             .height(44.dp)
             .clip(CircleShape)
-            .background(Color(0x14000000))
-            .border(BorderStroke(1.dp, Color(0x22FFFFFF)), CircleShape),
+            .background(Color(0x1A000000))
+            .border(BorderStroke(1.dp, Color(0x2EFFFFFF)), CircleShape)
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            ModeToggleButton(
-                icon = Icons.Default.Shuffle,
-                contentDescription = if (shuffleEnabled) "إيقاف العشوائي" else "تشغيل العشوائي",
-                active = shuffleEnabled,
-                onClick = onToggleShuffle,
-            )
-        }
-        Box(
-            modifier = Modifier
-                .width(1.dp)
-                .height(20.dp)
-                .background(Color(0x22FFFFFF)),
+        ModeToggleButton(
+            icon = if (repeatMode == Player.REPEAT_MODE_ONE) {
+                Icons.Default.RepeatOne
+            } else {
+                Icons.Default.Repeat
+            },
+            contentDescription = if (repeating) "إيقاف التكرار" else "تشغيل التكرار",
+            active = repeating,
+            onClick = onCycleRepeat,
         )
-        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            ModeToggleButton(
-                icon = if (repeatMode == Player.REPEAT_MODE_ONE) {
-                    Icons.Default.RepeatOne
-                } else {
-                    Icons.Default.Repeat
-                },
-                contentDescription = if (repeating) "إيقاف التكرار" else "تشغيل التكرار",
-                active = repeating,
-                onClick = onCycleRepeat,
-            )
-        }
+        ModeToggleButton(
+            icon = Icons.Default.Shuffle,
+            contentDescription = if (shuffleEnabled) "إيقاف العشوائي" else "تشغيل العشوائي",
+            active = shuffleEnabled,
+            onClick = onToggleShuffle,
+        )
     }
 }
 
@@ -2021,7 +2024,7 @@ private fun TrackDetailsPanel(
         )
         Spacer(Modifier.height(18.dp))
         DetailRow(
-            label = "الألبوم",
+            label = "المجموعة",
             value = track?.album?.takeIf { it.isNotBlank() } ?: AUDIO_FILE_FALLBACK,
         )
         DetailRow(
@@ -2300,6 +2303,16 @@ private val HALO_SIZE = 240.dp
 private val COVER_SIZE = 168.dp
 private val WAVEFORM_INSET = 12.dp
 
+/** Single edge gutter for the whole player column: no extra inner inset ever crowds the title. */
+private val PLAYER_SAFE_ZONE = 20.dp
+
+/** Minimal gap that keeps the marqueeing title clear of the sleep-timer and heart buttons. */
+private val TITLE_ICON_GAP = 4.dp
+
+/** Oval transport capsule: darker glass with a lit rim and cast shadow so it reads as raised. */
+private val TRANSPORT_CAPSULE_FILL = Color(0x33000000)
+private val TRANSPORT_CAPSULE_RIM = Color(0x3DFFFFFF)
+
 /** Share of the driving overlay height reserved for the audio file title. */
 private const val DRIVING_TITLE_WEIGHT = 0.34f
 
@@ -2368,5 +2381,9 @@ private val SheetCancelRed = Color(0xFFFF4D5E)
 
 /** Blank thumb-reach strip that lifts the sheet's last row off the navigation bar. */
 private val SHEET_THUMB_REACH = 56.dp
+
+/** Shared padding for every options-sheet row so icons and labels line up across the sheet. */
+private val SHEET_ROW_PADDING = 22.dp
+private val SHEET_ROW_VERTICAL = 15.dp
 
 private const val UNKNOWN_COLLECTION_LABEL = "مجموعة غير معروفة"

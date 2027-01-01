@@ -152,6 +152,7 @@ import com.nova.audio.R
 import com.nova.audio.data.AudioFile
 import com.nova.audio.playback.PlaybackState
 import com.nova.audio.ui.player.MiniPlayer
+import com.nova.audio.ui.player.NovaAccentEmerald
 import com.nova.audio.ui.player.PlaybackActions
 import com.nova.audio.ui.player.applyAsRingtone
 import com.nova.audio.ui.theme.LocalNovaTheme
@@ -160,7 +161,6 @@ import com.nova.audio.ui.theme.NovaPillText
 import com.nova.audio.ui.theme.NovaPillUnselected
 import com.nova.audio.ui.theme.NovaPlayerChrome
 import com.nova.audio.ui.theme.NovaRowHighlight
-import com.nova.audio.ui.theme.NovaRowSelection
 import com.nova.audio.ui.theme.NovaTextPrimary
 import com.nova.audio.ui.theme.NovaTextSecondary
 import com.nova.audio.ui.theme.NovaTheme
@@ -312,9 +312,10 @@ fun LibraryScreen(
         }
     }
 
-    val resumeTrack = playback.currentTrack
-        ?: libraryTracks.firstOrNull { it.id == playback.lastPlayedTrackId }
-    val resumeIsLive = playback.currentTrack != null
+    // The resume card mirrors the persisted snapshot of the file that was playing when the app
+    // last stopped. The player's currently loaded file is intentionally never substituted for it.
+    val resumeTrack = libraryTracks.firstOrNull { it.id == playback.lastPlayedTrackId }
+    val resumeIsLive = resumeTrack != null && playback.currentTrack?.id == resumeTrack.id
 
     val isSelectionMode = selectedIds.isNotEmpty()
     val allSelected = visibleTracks.isNotEmpty() && visibleTracks.all { it.id in selectedIds }
@@ -341,7 +342,10 @@ fun LibraryScreen(
     }
 
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        if (playback.currentTrack != null) {
+        // Only refresh the offset when it belongs to the file already frozen into the snapshot, so
+        // leaving the app can never pair a resume card with another file's offset.
+        val active = playback.currentTrack
+        if (active != null && active.id == playback.lastPlayedTrackId) {
             libraryViewModel.persistPlaybackPosition(playback.currentPositionMs)
         }
     }
@@ -746,7 +750,7 @@ fun LibraryScreen(
             dragHandle = { SheetDragHandle() },
         ) {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -825,7 +829,6 @@ fun LibraryScreen(
                         },
                     )
                     Spacer(Modifier.height(SHEET_THUMB_REACH))
-                    Spacer(Modifier.navigationBarsPadding())
                 }
             }
         }
@@ -1440,8 +1443,8 @@ private fun TrackPropertiesContent(
             }
         } else {
             PropertyRow(label = "اسم الملف", value = props.fileName)
-            PropertyRow(label = "الفنان", value = props.artist)
-            PropertyRow(label = "الألبوم", value = props.album)
+            PropertyRow(label = "الفنان", value = displayArtistLabel(props.artist))
+            PropertyRow(label = "المجموعة", value = props.album)
             PropertyRow(label = "المجلد", value = props.folderPath)
             PropertyRow(label = "الحجم", value = props.sizeMb)
             PropertyRow(label = "المدة", value = props.duration)
@@ -2312,15 +2315,24 @@ private fun TrackRow(
     onToggleFavorite: () -> Unit,
     onOpenMenu: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(16.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .padding(horizontal = 2.dp, vertical = 1.dp)
+            .clip(shape)
             .background(
                 when {
-                    isSelected -> NovaRowSelection
+                    isSelected -> Color(0x1F2CE6B8)
                     isCurrent -> NovaRowHighlight
                     else -> Color.Transparent
+                },
+            )
+            .then(
+                if (isSelected) {
+                    Modifier.border(BorderStroke(1.5.dp, NovaAccentEmerald), shape)
+                } else {
+                    Modifier
                 },
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
@@ -2424,18 +2436,20 @@ private fun TrackRow(
     }
 }
 
+/** Crisp framed checkbox: emerald disc with a dark tick, or an empty outlined ring. */
 @Composable
 private fun SelectionIndicator(isSelected: Boolean) {
     Box(
         modifier = Modifier
             .size(24.dp)
             .clip(CircleShape)
-            .background(
-                if (isSelected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                },
+            .background(if (isSelected) NovaAccentEmerald else Color.Transparent)
+            .border(
+                BorderStroke(
+                    width = 1.5.dp,
+                    color = if (isSelected) NovaAccentEmerald else Color(0x8AFFFFFF),
+                ),
+                CircleShape,
             ),
         contentAlignment = Alignment.Center,
     ) {
@@ -2443,7 +2457,7 @@ private fun SelectionIndicator(isSelected: Boolean) {
             Icon(
                 imageVector = Icons.Default.Check,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimary,
+                tint = Color(0xFF0E1015),
                 modifier = Modifier.size(16.dp),
             )
         }

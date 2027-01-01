@@ -29,8 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -59,7 +57,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.nova.audio.data.NovaTabKeys
 import com.nova.audio.data.NovaUiPreferences
 import com.nova.audio.ui.library.LibraryThemePreview
 import com.nova.audio.ui.player.SleepTimerOptions
@@ -80,19 +77,11 @@ import kotlinx.coroutines.delay
 
 private const val LONG_PRESS_PREVIEW_MS = 220L
 
-private fun tabLabel(key: String): String = when (key) {
-    NovaTabKeys.ALL -> "الكل"
-    NovaTabKeys.FAVORITES -> "المفضلة"
-    NovaTabKeys.PLAYLISTS -> "قوائم التشغيل"
-    NovaTabKeys.COLLECTIONS -> "المجموعات"
-    NovaTabKeys.FOLDERS -> "المجلدات"
-    else -> key
-}
-
 /**
  * Dedicated full-screen settings surface: theme picker (basic + featured gradient rows with
- * long-press live preview), library tab customization and playback defaults.
+ * long-press live preview) and playback defaults.
  */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun SettingsScreen(
     preferences: NovaUiPreferences,
@@ -147,25 +136,6 @@ fun SettingsScreen(
                         onSelect = onSelectTheme,
                         onPreviewStart = { previewThemeId = it },
                         onPreviewEnd = { previewThemeId = null },
-                    )
-                }
-                item {
-                    Spacer(Modifier.height(6.dp))
-                    SectionHeader(
-                        title = "أقسام المكتبة",
-                        subtitle = "أظهر أو أخفِ الأقسام وتحكم في ترتيبها",
-                    )
-                }
-                items(items = preferences.tabOrder, key = { it }) { key ->
-                    val index = preferences.tabOrder.indexOf(key)
-                    TabOrderRow(
-                        key = key,
-                        hidden = key in preferences.hiddenTabs,
-                        canMoveUp = index > 0,
-                        canMoveDown = index >= 0 && index < preferences.tabOrder.lastIndex,
-                        onToggle = { onToggleTab(key) },
-                        onMoveUp = { onMoveTab(key, -1) },
-                        onMoveDown = { onMoveTab(key, 1) },
                     )
                 }
                 item {
@@ -287,7 +257,7 @@ private fun SettingsTopBar(onBack: () -> Unit) {
                 color = NovaTextPrimary,
             )
             Text(
-                text = "المظهر والثيمات، أقسام المكتبة، وإعدادات التشغيل",
+                text = "المظهر والثيمات وإعدادات التشغيل",
                 fontSize = 12.sp,
                 color = NovaTextSecondary,
                 maxLines = 1,
@@ -437,58 +407,6 @@ private fun ThemeCard(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-    }
-}
-
-@Composable
-private fun TabOrderRow(
-    key: String,
-    hidden: Boolean,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
-    onToggle: () -> Unit,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = tabLabel(key),
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-                color = NovaTextPrimary,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = onMoveUp, enabled = canMoveUp) {
-                Icon(
-                    imageVector = Icons.Default.KeyboardArrowUp,
-                    contentDescription = "أعلى",
-                    tint = Color.White.copy(alpha = if (canMoveUp) 1f else 0.3f),
-                )
-            }
-            IconButton(onClick = onMoveDown, enabled = canMoveDown) {
-                Icon(
-                    imageVector = Icons.Default.KeyboardArrowDown,
-                    contentDescription = "أسفل",
-                    tint = Color.White.copy(alpha = if (canMoveDown) 1f else 0.3f),
-                )
-            }
-            Switch(
-                checked = !hidden,
-                onCheckedChange = { onToggle() },
-                colors = NovaSwitchColors(),
-            )
-        }
-        HorizontalDivider(
-            thickness = 0.7.dp,
-            color = Color.White.copy(alpha = 0.12f),
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp),
-        )
     }
 }
 
