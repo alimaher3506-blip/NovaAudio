@@ -180,6 +180,9 @@ private const val PILL_RECENT = "recent"
 private const val PILL_FOLDERS = "folders"
 private const val PILL_PLAYLIST_PREFIX = "playlist:"
 
+/** Single brand wordmark rendered by the library header and the theme preview card. */
+private const val NOVA_WORDMARK = "Nova Audio"
+
 private const val RESUME_FLASH_MS = 750L
 private const val RESUME_TAIL_GUARD_MS = 1500L
 
@@ -1504,7 +1507,7 @@ private fun LibraryTopBar(onOpenSettings: () -> Unit) {
                 BrandGlowDot(accent = accent)
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Nova Player",
+                    text = NOVA_WORDMARK,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFAFFFFFF),
@@ -2850,7 +2853,7 @@ internal fun LibraryThemePreview(theme: NovaTheme, modifier: Modifier = Modifier
                 .padding(horizontal = 16.dp, vertical = 18.dp),
         ) {
             Text(
-                text = stringResource(R.string.library_title),
+                text = NOVA_WORDMARK,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
