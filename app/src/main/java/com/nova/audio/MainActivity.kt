@@ -36,6 +36,7 @@ import com.nova.audio.ui.player.NowPlayingScreen
 import com.nova.audio.ui.player.PlaybackActions
 import com.nova.audio.ui.settings.SettingsScreen
 import com.nova.audio.ui.theme.NovaAudioTheme
+import com.nova.audio.ui.theme.novaThemeBrush
 
 /** Darkened scrim that keeps the status bar legible above the sheet's rounded shoulders. */
 private val SheetScrim = Color(0x80000000)
@@ -50,16 +51,24 @@ class MainActivity : ComponentActivity() {
             val preferences by libraryViewModel.preferences.collectAsStateWithLifecycle()
             var splashFinished by rememberSaveable { mutableStateOf(false) }
             NovaAudioTheme(themeId = preferences.themeId) {
-                if (splashFinished) {
-                    NovaAudioApp(
-                        libraryViewModel = libraryViewModel,
-                        preferences = preferences,
-                    )
-                } else {
-                    SplashScreen(
-                        themeId = preferences.themeId,
-                        onFinished = { splashFinished = true },
-                    )
+                // Pre-paint the active gradient for the whole window so no unpainted (black)
+                // frame can slip between the system splash and the first compose frame.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(novaThemeBrush()),
+                ) {
+                    if (splashFinished) {
+                        NovaAudioApp(
+                            libraryViewModel = libraryViewModel,
+                            preferences = preferences,
+                        )
+                    } else {
+                        SplashScreen(
+                            themeId = preferences.themeId,
+                            onFinished = { splashFinished = true },
+                        )
+                    }
                 }
             }
         }

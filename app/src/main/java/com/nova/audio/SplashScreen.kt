@@ -1,6 +1,6 @@
 package com.nova.audio
 
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,37 +23,44 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.nova.audio.ui.theme.NovaSplashIconBackground
 import com.nova.audio.ui.theme.NovaSplashOrangeBottom
 import com.nova.audio.ui.theme.NovaSplashOrangeMid
 import com.nova.audio.ui.theme.NovaSplashOrangeTop
 import com.nova.audio.ui.theme.novaTheme
+import com.nova.audio.ui.theme.novaThemeBrush
 import kotlinx.coroutines.delay
 
-private const val ICON_STAGE_MS = 1000L
-private const val THEME_CROSSFADE_MS = 800
+/** Beat where the compose splash matches the Android 12+ system splash exactly. */
+private const val BRAND_HOLD_MS = 220L
 
-private val OrangeSplashGradient = listOf(
+/** Length of the orange to active theme crossfade, inside the 550-700ms brand window. */
+private const val THEME_BLEND_MS = 620
+
+private const val MARK_START_SCALE = 0.96f
+
+/** Material standard cubic-bezier(0.4, 0.0, 0.2, 1.0), the same curve used for theme motion. */
+private val SplashEasing = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
+
+/** The single brand gradient. It matches `@drawable/nova_splash_background` stop for stop. */
+private val NovaBrandSplashGradient = listOf(
     NovaSplashOrangeTop,
     NovaSplashOrangeMid,
     NovaSplashOrangeBottom,
 )
 
 /**
- * Two stage launch splash: the original orange Nova icon sits on the orange gradient for
- * [ICON_STAGE_MS], then crossfades over [THEME_CROSSFADE_MS] into the user's active theme
- * gradient while the "Nova Audio" wordmark fades in.
+ * Launch splash: paints the brand orange gradient for [BRAND_HOLD_MS] so it continues the system
+ * splash window without a seam, then crossfades over [THEME_BLEND_MS] into the gradient of the
+ * theme the user currently has active.
  */
 @Composable
 fun SplashScreen(
@@ -62,58 +69,61 @@ fun SplashScreen(
     modifier: Modifier = Modifier,
 ) {
     val theme = remember(themeId) { novaTheme(themeId) }
-    var showIconStage by remember { mutableStateOf(true) }
+    val themeBrush = novaThemeBrush(theme)
+    var showActiveTheme by remember { mutableStateOf(false) }
 
     val blend by animateFloatAsState(
-        targetValue = if (showIconStage) 0f else 1f,
-        animationSpec = tween(durationMillis = THEME_CROSSFADE_MS, easing = FastOutSlowInEasing),
+        targetValue = if (showActiveTheme) 1f else 0f,
+        animationSpec = tween(durationMillis = THEME_BLEND_MS, easing = SplashEasing),
         label = "splashThemeBlend",
     )
 
-    val themeStops = remember(theme) { theme.gradient.threeStops() }
-    val colors = OrangeSplashGradient.mapIndexed { index, orange ->
-        lerp(orange, themeStops[index], blend)
-    }
-
     LaunchedEffect(Unit) {
-        delay(ICON_STAGE_MS)
-        showIconStage = false
-        delay(THEME_CROSSFADE_MS.toLong())
+        delay(BRAND_HOLD_MS)
+        showActiveTheme = true
+        delay(THEME_BLEND_MS.toLong())
         onFinished()
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(colors = colors)),
-        contentAlignment = Alignment.Center,
+            .background(Brush.verticalGradient(colors = NovaBrandSplashGradient)),
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = blend }
+                .background(themeBrush),
+        )
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 32.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 32.dp)
+                .graphicsLayer {
+                    val markScale = MARK_START_SCALE + (1f - MARK_START_SCALE) * blend
+                    scaleX = markScale
+                    scaleY = markScale
+                },
         ) {
+            // The launcher layer carries the adaptive-icon safe-zone padding; a clipped window
+            // trims that padding so the mark optically centres against the wordmark.
             Box(
                 modifier = Modifier
-                    .graphicsLayer {
-                        alpha = 1f - blend
-                        val scale = 1f - 0.14f * blend
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .size(132.dp)
-                    .shadow(elevation = 24.dp, shape = RoundedCornerShape(34.dp))
-                    .clip(RoundedCornerShape(34.dp))
-                    .background(NovaSplashIconBackground),
+                    .size(96.dp)
+                    .clipToBounds(),
+                contentAlignment = Alignment.Center,
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.ic_launcher_foreground),
                     contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.requiredSize(176.dp),
                 )
             }
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
                 text = "Nova Audio",
                 fontSize = 28.sp,
@@ -123,12 +133,4 @@ fun SplashScreen(
             )
         }
     }
-}
-
-/** Normalizes the 2 or 3 stop theme gradients into exactly three gradient stops. */
-private fun List<Color>.threeStops(): List<Color> = when (size) {
-    0 -> OrangeSplashGradient
-    1 -> listOf(first(), first(), first())
-    2 -> listOf(first(), lerp(first(), last(), 0.5f), last())
-    else -> listOf(first(), this[1], last())
 }

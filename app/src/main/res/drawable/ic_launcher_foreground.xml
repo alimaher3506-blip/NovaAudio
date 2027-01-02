@@ -1,30 +1,149 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Headband -->
+    <!-- Contact shadow: the whole headset mark lifted 2.5 units off the plate. -->
+    <group android:translateY="2.5">
+        <path
+            android:pathData="M37,57 A17,17 0 0 1 71,57"
+            android:strokeColor="#5C4A1500"
+            android:strokeLineCap="round"
+            android:strokeWidth="6.5" />
+        <path
+            android:fillColor="#5C4A1500"
+            android:pathData="M36.5,53h1a6.5,6.5 0 0 1 6.5,6.5v9a6.5,6.5 0 0 1 -6.5,6.5h-1a6.5,6.5 0 0 1 -6.5,-6.5v-9a6.5,6.5 0 0 1 6.5,-6.5z" />
+        <path
+            android:fillColor="#5C4A1500"
+            android:pathData="M70.5,53h1a6.5,6.5 0 0 1 6.5,6.5v9a6.5,6.5 0 0 1 -6.5,6.5h-1a6.5,6.5 0 0 1 -6.5,-6.5v-9a6.5,6.5 0 0 1 6.5,-6.5z" />
+    </group>
+
+    <!-- Headband, lit from the top left. -->
     <path
-        android:pathData="M32,56 A22,22 0 0 1 76,56"
+        android:pathData="M37,57 A17,17 0 0 1 71,57"
+        android:strokeLineCap="round"
+        android:strokeWidth="6.5">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:type="linear"
+                android:startX="37"
+                android:startY="37"
+                android:endX="71"
+                android:endY="60">
+                <item
+                    android:color="#FFFFFFFF"
+                    android:offset="0" />
+                <item
+                    android:color="#FFFFF2E0"
+                    android:offset="0.55" />
+                <item
+                    android:color="#FFFFD2A4"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Ear cups. -->
+    <path android:pathData="M36.5,53h1a6.5,6.5 0 0 1 6.5,6.5v9a6.5,6.5 0 0 1 -6.5,6.5h-1a6.5,6.5 0 0 1 -6.5,-6.5v-9a6.5,6.5 0 0 1 6.5,-6.5z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="53"
+                android:endX="0"
+                android:endY="75">
+                <item
+                    android:color="#FFFFFFFF"
+                    android:offset="0" />
+                <item
+                    android:color="#FFFFEFDA"
+                    android:offset="0.5" />
+                <item
+                    android:color="#FFFFC68C"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M70.5,53h1a6.5,6.5 0 0 1 6.5,6.5v9a6.5,6.5 0 0 1 -6.5,6.5h-1a6.5,6.5 0 0 1 -6.5,-6.5v-9a6.5,6.5 0 0 1 6.5,-6.5z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="53"
+                android:endX="0"
+                android:endY="75">
+                <item
+                    android:color="#FFFFFFFF"
+                    android:offset="0" />
+                <item
+                    android:color="#FFFFEFDA"
+                    android:offset="0.5" />
+                <item
+                    android:color="#FFFFC68C"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Recessed cushions, the inner edge that makes the cups read as solid. -->
+    <path android:pathData="M37,56h0a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h0a4,4 0 0 1 -4,-4v-8a4,4 0 0 1 4,-4z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="56"
+                android:endX="0"
+                android:endY="72">
+                <item
+                    android:color="#FFFFC489"
+                    android:offset="0" />
+                <item
+                    android:color="#FFFFA24A"
+                    android:offset="0.55" />
+                <item
+                    android:color="#FFF07A12"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M71,56h0a4,4 0 0 1 4,4v8a4,4 0 0 1 -4,4h0a4,4 0 0 1 -4,-4v-8a4,4 0 0 1 4,-4z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="56"
+                android:endX="0"
+                android:endY="72">
+                <item
+                    android:color="#FFFFC489"
+                    android:offset="0" />
+                <item
+                    android:color="#FFFFA24A"
+                    android:offset="0.55" />
+                <item
+                    android:color="#FFF07A12"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Audio wave, the third element of the mark. -->
+    <path
+        android:pathData="M49,62v5"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="8"
-        android:strokeLineCap="round" />
-
-    <!-- Left ear cup -->
+        android:strokeLineCap="round"
+        android:strokeWidth="4" />
     <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M28,52h8a6,6 0 0 1 6,6v14a6,6 0 0 1 -6,6h-8a6,6 0 0 1 -6,-6v-14a6,6 0 0 1 6,-6z" />
-
-    <!-- Right ear cup -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M72,52h8a6,6 0 0 1 6,6v14a6,6 0 0 1 -6,6h-8a6,6 0 0 1 -6,-6v-14a6,6 0 0 1 6,-6z" />
-
-    <!-- Mic boom -->
-    <path
-        android:pathData="M27,76 C22,82 26,84 34,82"
+        android:pathData="M54,58.5v10"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="5"
-        android:strokeLineCap="round" />
+        android:strokeLineCap="round"
+        android:strokeWidth="4" />
+    <path
+        android:pathData="M59,61.5v6"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="4" />
 </vector>

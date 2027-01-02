@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Flat silhouette of the headset plus wave; themed launchers tint it themselves. -->
+    <path
+        android:pathData="M37,57 A17,17 0 0 1 71,57"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="6.5" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M36.5,53h1a6.5,6.5 0 0 1 6.5,6.5v9a6.5,6.5 0 0 1 -6.5,6.5h-1a6.5,6.5 0 0 1 -6.5,-6.5v-9a6.5,6.5 0 0 1 6.5,-6.5z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M70.5,53h1a6.5,6.5 0 0 1 6.5,6.5v9a6.5,6.5 0 0 1 -6.5,6.5h-1a6.5,6.5 0 0 1 -6.5,-6.5v-9a6.5,6.5 0 0 1 6.5,-6.5z" />
+    <path
+        android:pathData="M49,62v5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="4" />
+    <path
+        android:pathData="M54,58.5v10"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="4" />
+    <path
+        android:pathData="M59,61.5v6"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="4" />
+</vector>
